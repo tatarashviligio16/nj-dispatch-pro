@@ -23,7 +23,7 @@ export async function onRequestGet({ request, env }) {
 
   try {
     const api = new URL(
-      "https://api.heigit.org/geocode/search"
+      "https://api.heigit.org/pelias/v1/search"
     );
 
     api.searchParams.set("text", address);
