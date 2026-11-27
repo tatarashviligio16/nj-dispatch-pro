@@ -53,13 +53,27 @@ const groups = [
     title: 'GREEN TECHS',
     type: 'green',
     description: 'Car Keys & Lockouts',
-    names: ['Ben', 'Israel', 'Liron', 'Osher', 'Ofek']
+    names: [
+      'Ben',
+      'Israel',
+      'Liron',
+      'Osher',
+      'Ofek'
+    ]
   },
   {
     title: 'YELLOW TECHS',
     type: 'yellow',
     description: 'Lockout Specialists',
-    names: ['Antony', 'Amir', 'Benson', 'Efi', 'John', 'Aviv']
+    names: [
+      'Antony',
+      'Amir',
+      'Yuval',
+      'Benson',
+      'Efi',
+      'John',
+      'Aviv'
+    ]
   }
 ];
 
@@ -1083,6 +1097,9 @@ jerseyStyles.textContent = `
     border: 1px solid #334155;
     border-radius: 10px;
     min-width: 0;
+    transition:
+      background-color .2s ease,
+      border-color .2s ease;
   }
 
   .jersey-board .tech-card.green {
@@ -1203,6 +1220,49 @@ jerseyStyles.textContent = `
     padding: 8px 12px;
   }
 
+  /* RED UNAVAILABLE TECHNICIANS */
+
+  .jersey-board .tech-card.unavailable {
+    background: #391b20 !important;
+    border: 1px solid #7f1d1d !important;
+    border-left: 4px solid #ef4444 !important;
+  }
+
+  .jersey-board .tech-card.unavailable .tech-name {
+    color: #f87171 !important;
+  }
+
+  .jersey-board .tech-card.unavailable .tech-status {
+    color: #fecaca !important;
+    background: #7f1d1d !important;
+  }
+
+  .jersey-board .tech-card.unavailable .tech-address {
+    background: #2b151a !important;
+    color: #fecaca !important;
+  }
+
+  .jersey-board .tech-card.unavailable .tech-meta,
+  .jersey-board .tech-card.unavailable .tech-special,
+  .jersey-board .tech-card.unavailable summary {
+    color: #fca5a5 !important;
+  }
+
+  .jersey-board .tech-card.unavailable details {
+    border-top-color: #7f1d1d !important;
+  }
+
+  .jersey-board .tech-card.unavailable label {
+    color: #fecaca;
+  }
+
+  .jersey-board .tech-card.unavailable input,
+  .jersey-board .tech-card.unavailable select {
+    background: #2b151a;
+    border-color: #7f1d1d;
+    color: #fecaca;
+  }
+
   @media (max-width: 700px) {
     .jersey-board {
       grid-template-columns: 1fr;
@@ -1212,9 +1272,21 @@ jerseyStyles.textContent = `
 
 document.head.append(jerseyStyles);
 
-/* TECHNICIAN BOARD */
+/* TECHNICIAN STATUS */
+
+function isTechnicianWorking(t, r) {
+  return Boolean(
+    t &&
+    t.active &&
+    r?.status === 'WORKING'
+  );
+}
 
 function jerseyStatus(t, r) {
+  if (!t) {
+    return ['NOT CONFIGURED', 'status-off'];
+  }
+
   if (!t.active) {
     return ['INACTIVE', 'status-off'];
   }
@@ -1227,20 +1299,58 @@ function jerseyStatus(t, r) {
       : ['AVAILABLE', 'status-available'];
   }
 
-  if (
-    status === 'DAY_OFF' ||
-    status === 'SHIFT_ENDED'
-  ) {
-    return [
-      status.replaceAll('_', ' '),
-      'status-off'
-    ];
-  }
-
   return [
     status.replaceAll('_', ' '),
-    'status-pending'
+    'status-off'
   ];
+}
+
+/* AUTOMATIC TECHNICIAN SORTING */
+
+/*
+  Priority 0 = AVAILABLE
+  Priority 1 = BUSY
+  Priority 2 = UNAVAILABLE
+  Priority 3 = NOT CONFIGURED
+*/
+
+function technicianSortPriority(t) {
+  if (!t) return 3;
+
+  const r = roster.find(
+    x => x.technician_id === t.id
+  );
+
+  if (!isTechnicianWorking(t, r)) {
+    return 2;
+  }
+
+  if (workload(t.id) > 0) {
+    return 1;
+  }
+
+  return 0;
+}
+
+function getSortedGroupTechnicians(group) {
+  return group.names
+    .map((name, index) => {
+      const technician = techs.find(t =>
+        String(t.name).trim().toLowerCase() ===
+        name.toLowerCase()
+      );
+
+      return {
+        name,
+        technician,
+        originalIndex: index,
+        priority: technicianSortPriority(technician)
+      };
+    })
+    .sort((a, b) =>
+      a.priority - b.priority ||
+      a.originalIndex - b.originalIndex
+    );
 }
 
 function meta(text) {
@@ -1265,13 +1375,47 @@ function completedToday(t) {
   ).length;
 }
 
+/* AUTOMATIC AVAILABILITY COLORS */
+
+function applyAvailabilityColor(card, t, r) {
+  card.classList.toggle(
+    'unavailable',
+    !isTechnicianWorking(t, r)
+  );
+}
+
+function addTechnicianSpecialty(card, name) {
+  const normalizedName =
+    String(name).trim().toLowerCase();
+
+  let specialty = '';
+
+  if (normalizedName === 'amir') {
+    specialty = 'Honda & Toyota Keys';
+  }
+
+  if (normalizedName === 'yuval') {
+    specialty = 'Lockouts Only';
+  }
+
+  if (specialty) {
+    const special = el('div', specialty);
+    special.className = 'tech-special';
+    card.append(special);
+  }
+}
+
+/* TECHNICIAN CARD HEADER */
+
 function jerseyCardHeader(t, type, name) {
   const card = el('div');
   card.className = 'tech-card ' + type;
 
-  const r = roster.find(
-    x => x.technician_id === t.id
-  );
+  const r = t
+    ? roster.find(x => x.technician_id === t.id)
+    : null;
+
+  applyAvailabilityColor(card, t, r);
 
   const header = el('div');
   header.className = 'tech-card-header';
@@ -1290,18 +1434,12 @@ function jerseyCardHeader(t, type, name) {
   header.append(title, status);
   card.append(header);
 
-  if (name.toLowerCase() === 'amir') {
-    const special = el(
-      'div',
-      'Honda & Toyota Keys'
-    );
-
-    special.className = 'tech-special';
-    card.append(special);
-  }
+  addTechnicianSpecialty(card, name);
 
   return card;
 }
+
+/* AUTOMATICALLY SORTED JERSEY BOARD */
 
 function jerseyGroupBoard(container, createCard) {
   const board = el('div');
@@ -1318,6 +1456,29 @@ function jerseyGroupBoard(container, createCard) {
     const heading = el('div');
     heading.className = 'group-heading';
 
+    const sortedTechnicians =
+      getSortedGroupTechnicians(group);
+
+    const availableCount =
+      sortedTechnicians.filter(
+        item => item.priority === 0
+      ).length;
+
+    const busyCount =
+      sortedTechnicians.filter(
+        item => item.priority === 1
+      ).length;
+
+    const unavailableCount =
+      sortedTechnicians.filter(
+        item => item.priority === 2
+      ).length;
+
+    const missingCount =
+      sortedTechnicians.filter(
+        item => item.priority === 3
+      ).length;
+
     heading.append(
       el('div',
         group.title + ' (' + group.names.length + ')'
@@ -1331,26 +1492,38 @@ function jerseyGroupBoard(container, createCard) {
 
     description.className = 'group-description';
 
-    heading.append(description);
+    const availabilitySummary = el(
+      'div',
+      availableCount + ' Available' +
+      ' · ' + busyCount + ' Busy' +
+      ' · ' + unavailableCount + ' Off' +
+      (missingCount
+        ? ' · ' + missingCount + ' Not configured'
+        : '')
+    );
+
+    availabilitySummary.className =
+      'group-description';
+
+    heading.append(
+      description,
+      availabilitySummary
+    );
+
     column.append(heading);
 
-    for (const name of group.names) {
-      const t = techs.find(x =>
-        String(x.name).trim().toLowerCase() ===
-        name.toLowerCase()
-      );
+    for (const item of sortedTechnicians) {
+      const name = item.name;
+      const t = item.technician;
 
       if (!t) {
-        const missing = el('div');
-
-        missing.className =
-          'tech-card ' + group.type;
-
-        const title = el('div', name);
-        title.className = 'tech-name';
+        const missing = jerseyCardHeader(
+          null,
+          group.type,
+          name
+        );
 
         missing.append(
-          title,
           meta('Not configured in database')
         );
 
@@ -1368,9 +1541,12 @@ function jerseyGroupBoard(container, createCard) {
     board.append(column);
   }
 
-  const otherTechs = techs.filter(
-    t => !displayed.has(t.id)
-  );
+  const otherTechs = techs
+    .filter(t => !displayed.has(t.id))
+    .sort((a, b) =>
+      technicianSortPriority(a) -
+      technicianSortPriority(b)
+    );
 
   if (otherTechs.length) {
     const other = el('div');
@@ -1523,6 +1699,7 @@ function jerseyRosterCard(t, type, name) {
       );
 
       await load();
+
       msg(t.name + ' — check-in saved');
     })
   );
@@ -1580,6 +1757,7 @@ function jerseySettingsCard(t, type, name) {
       );
 
       await load();
+
       msg(t.name + ' — settings saved');
     })
   );
@@ -1647,6 +1825,8 @@ function render() {
 }
 
 /* AUTHENTICATION */
+
+$('auth').method = 'post';
 
 $('auth').onsubmit = run(async e => {
   e.preventDefault();
