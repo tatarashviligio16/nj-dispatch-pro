@@ -283,3 +283,191 @@ dispatchObserver.observe($("content"), {
 });
 
 addSmartDispatchButtons();
+dispatchGeocode = async function(address) {
+  const data = await dispatchApi(
+    "/api/geocode?address=" +
+    encodeURIComponent(address)
+  );
+
+  const choices = (data.results || []).filter(p =>
+    Number.isFinite(p.longitude) &&
+    Number.isFinite(p.latitude)
+  );
+
+  if (!choices.length) {
+    throw Error("Address not found: " + address);
+  }
+
+  const exact = choices.filter(p =>
+    p.accuracy === "EXACT" &&
+    p.requires_confirmation === false
+  );
+
+  if (exact.length === 1) {
+    msg("Exact address found: " + exact[0].address);
+
+    return [
+      exact[0].longitude,
+      exact[0].latitude
+    ];
+  }
+
+  const choice = prompt(
+    "ADDRESS VERIFICATION\n\n" +
+    "Original: " + address + "\n\n" +
+    choices.map((p, i) =>
+      (i + 1) + ". " + p.address +
+      "\nAccuracy: " +
+      (p.accuracy === "EXACT"
+        ? "EXACT"
+        : "APPROXIMATE")
+    ).join("\n\n") +
+    "\n\nEnter result number or Cancel:",
+    ""
+  );
+
+  if (choice === null) {
+    throw Error("Address verification cancelled");
+  }
+
+  if (!/^\d+$/.test(choice.trim())) {
+    throw Error("Invalid address selection");
+  }
+
+  const point = choices[Number(choice) - 1];
+
+  if (!point) {
+    throw Error("Invalid address selection");
+  }
+
+  if (point.accuracy !== "EXACT") {
+    const approved = confirm(
+      "WARNING: Approximate location\n\n" +
+      "Requested: " + address + "\n" +
+      "Matched: " + point.address + "\n\n" +
+      "The exact building could not be verified.\n" +
+      "Distance and ETA may be inaccurate.\n\n" +
+      "Use approximate location?"
+    );
+
+    if (!approved) {
+      throw Error("Approximate location rejected");
+    }
+
+    msg("Warning: approximate location used");
+  }
+
+  return [point.longitude, point.latitude];
+};async function copyDispatchMessage(text) {
+  if (!text || !text.trim()) {
+    throw Error("No message to copy");
+  }
+
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = el("textarea");
+
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+
+    document.body.append(area);
+    area.focus();
+    area.select();
+
+    let copied = false;
+
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    } finally {
+      area.remove();
+    }
+
+    return copied;
+  }
+}
+
+function improveWhatsAppButtons() {
+  if (tab !== "jobs") return;
+
+  $("content").querySelectorAll("article")
+    .forEach((article, index) => {
+      const job = jobs[index];
+
+      if (!job) return;
+
+      const btn = Array.from(
+        article.querySelectorAll("button")
+      ).find(b =>
+        b.textContent === "Copy WhatsApp message"
+      );
+
+      if (!btn || btn.dataset.copyUpdated) return;
+
+      btn.dataset.copyUpdated = "true";
+
+      btn.onclick = run(async () => {
+        if (
+          job.duplicate_review !== "CLEAR" ||
+          !active.includes(job.status) ||
+          !job.technician_id
+        ) {
+          throw Error(
+            "Review duplicates and assign technician first"
+          );
+        }
+
+        const company = companies.find(
+          c => c.id === job.company_id
+        );
+
+        const text = job.raw_message || [
+          "Company: " +
+            (company ? companyName(company.name) : ""),
+          "Job ID: " + job.external_job_id,
+          "Service: " + job.job_type,
+          "Address: " + job.address,
+          "Customer: " + (job.customer_name || ""),
+          "Phone: " + (job.customer_phone || ""),
+          job.apartment
+            ? "Unit: " + job.apartment : "",
+          job.car_model
+            ? "Vehicle: " + job.car_model : ""
+        ].filter(Boolean).join("\n");
+
+        const copied = await copyDispatchMessage(text);
+
+        if (!copied) {
+          prompt("Copy message manually:", text);
+          msg("Automatic copy unavailable");
+          return;
+        }
+
+        btn.textContent = "Copied successfully";
+        btn.style.background = "#16a34a";
+        btn.style.color = "white";
+
+        msg("WhatsApp message copied successfully");
+
+        setTimeout(() => {
+          btn.textContent = "Copy WhatsApp message";
+          btn.style.background = "";
+          btn.style.color = "";
+        }, 2500);
+      });
+    });
+}
+
+const whatsappObserver = new MutationObserver(() => {
+  improveWhatsAppButtons();
+});
+
+whatsappObserver.observe($("content"), {
+  childList: true
+});
+
+improveWhatsAppButtons();
