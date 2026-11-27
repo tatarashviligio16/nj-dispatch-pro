@@ -23,3 +23,155 @@ function parse(raw){
 function matches(j){return jobs.filter(x=>{const a=norm(j.address),b=norm(x.address);return (a&&a===b)||(phone(j.customer_phone)&&phone(j.customer_phone)===phone(x.customer_phone))||(norm(j.customer_name)&&norm(j.customer_name)===norm(x.customer_name))})}
 function render(){const c=$('content');c.replaceChildren();if(tab==='jobs'){const s=el('section');s.append(el('h2','New job'));const raw=el('textarea');raw.rows=6;raw.placeholder='Paste company message';s.append(raw,button('Parse & review',()=>{const p=parse(raw.value);s.querySelector('.job-review')?.remove();const f=el('section');f.className='job-review';const co=select([['','Select company'],...companies.map(x=>[x.id,companyName(x.name)])],companies.find(x=>companyName(x.name).toLowerCase()===p.company.toLowerCase())?.id||'');const fields={external_job_id:field(f,'Job ID',p.id),address:field(f,'Address',p.address),job_type:field(f,'Service',p.type),customer_name:field(f,'Customer',p.name),customer_phone:field(f,'Phone',p.phone),apartment:field(f,'Unit',p.apt),car_model:field(f,'Vehicle',p.car)};const companyLabel=el('label','Company ');companyLabel.append(co);f.prepend(companyLabel);field(f,'Price (review only)',p.price).readOnly=true;field(f,'Notes (review only)',p.notes).readOnly=true;const missing=[!co.value&&'Company',!p.id&&'Job ID',!p.address&&'Address',!p.type&&'Service',!p.name&&'Customer',!p.phone&&'Phone'].filter(Boolean);if(missing.length)f.append(el('p','Missing information: '+missing.join(', ')));f.append(button('Save new job',async()=>{const j=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()]));if(!co.value||!j.external_job_id||!j.address||!j.job_type)throw Error('Company, ID, address and service required');j.company_id=co.value;j.raw_message=raw.value;j.duplicate_review='PENDING';check(await db.from('jobs').insert(j));await load()}));s.append(f)}));c.append(s);for(const j of jobs){const a=el('article');a.append(el('h2',j.external_job_id+' · '+j.job_type),el('p',j.address),el('p',j.status+' · '+(techs.find(t=>t.id===j.technician_id)?.name||'Unassigned')));const m=matches(j).filter(x=>x.id!==j.id);if(m.length)a.append(el('p','Possible duplicate: '+m.map(x=>x.external_job_id+' / '+x.address).join('; ')));if(j.duplicate_review==='PENDING')a.append(button('Reviewed — not duplicate',async()=>{if(!confirm('Confirm this is a distinct job?'))return;check(await db.from('jobs').update({duplicate_review:'CLEAR'}).eq('id',j.id));await load()}));if(m.length&&!active.includes(j.status)){const dup=select(m.map(x=>[x.id,x.external_job_id]),m[0].id);a.append(dup,button('Mark duplicate',async()=>{check(await db.from('jobs').update({status:'DUPLICATE',duplicate_review:'DUPLICATE',duplicate_of:dup.value}).eq('id',j.id));await load()}))}const eligible=techs.filter(t=>roster.some(r=>r.technician_id===t.id&&r.status==='WORKING')&&t.active&&t.skills.some(s=>norm(s)===norm(j.job_type))).sort((a,b)=>jobs.filter(x=>x.technician_id===a.id&&active.includes(x.status)).length-jobs.filter(x=>x.technician_id===b.id&&active.includes(x.status)).length);const ts=select([['','Select eligible technician'],...eligible.map(t=>[t.id,t.name+' · '+jobs.filter(x=>x.technician_id===t.id&&active.includes(x.status)).length+' active'])],j.technician_id||'');a.append(ts,button('Assign',async()=>{if(!ts.value||j.duplicate_review!=='CLEAR'||m.some(x=>active.includes(x.status))&&!confirm('Matching active job exists. Confirm distinct service?'))throw Error('Review duplicates and select eligible technician');check(await db.from('jobs').update({technician_id:ts.value,status:'ASSIGNED',assigned_at:new Date().toISOString()}).eq('id',j.id));await load()}));const st=select(statuses.map(x=>[x,x]),j.status);a.append(st,button('Update status',async()=>{if(active.includes(st.value)&&!j.technician_id)throw Error('Assign technician first');check(await db.from('jobs').update({status:st.value}).eq('id',j.id));await load()}),button('Copy WhatsApp message',async()=>{if(j.duplicate_review!=='CLEAR'||!active.includes(j.status))throw Error('Job must be reviewed and assigned');await navigator.clipboard.writeText(j.raw_message||j.address);msg('Copied')}));c.append(a)}}else if(tab==='roster'){for(const t of techs){const r=roster.find(x=>x.technician_id===t.id);const a=el('article');a.append(el('h2',t.name));const st=select(rosterStatuses.map(x=>[x,x]),r?.status||'NOT_CONFIRMED');a.append(st);const loc=field(a,'Start location',r?.start_location);const start=field(a,'Start time (HH:MM)',r?.start_time);a.append(button('Save',async()=>{check(await db.from('daily_roster').upsert({technician_id:t.id,work_date:date(),status:st.value,start_location:loc.value,start_time:start.value||null},{onConflict:'technician_id,work_date'}));await load()}));c.append(a)}}else if(tab==='techs'){for(const t of techs){const a=el('article');a.append(el('h2',t.name+' · '+t.team));const sk=field(a,'Verified skills (comma separated exact service names)',t.skills.join(', '));const base=field(a,'Base',t.base_location);a.append(button('Save',async()=>{check(await db.from('technicians').update({skills:sk.value.split(',').map(x=>x.trim()).filter(Boolean),base_location:base.value}).eq('id',t.id));await load()}));c.append(a)}}else{for(const t of techs){const a=el('article');const list=jobs.filter(j=>j.technician_id===t.id);a.append(el('h2',t.name),el('p','Active: '+list.filter(j=>active.includes(j.status)).length+' | Completed today: '+list.filter(j=>j.status==='COMPLETED'&&j.completed_at&&new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date(j.completed_at))===date()).length));c.append(a)}}}
 $('auth').onsubmit=run(async e=>{e.preventDefault();const f=new FormData(e.target);check(await db.auth.signInWithPassword({email:f.get('email'),password:f.get('password')}));await boot()});async function boot(){const {data}=await db.auth.getSession();$('login').hidden=!!data.session;$('app').hidden=!data.session;if(data.session)await load()}document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});$('refresh').onclick=run(load);$('logout').onclick=run(async()=>{check(await db.auth.signOut());jobs=[];techs=[];$('content').replaceChildren();await boot()});run(boot)();
+
+async function dispatchApi(path, options = {}) {
+  const { data, error } = await db.auth.getSession();
+
+  if (error || !data.session) {
+    throw Error("Please log in again");
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${data.session.access_token}`,
+      ...options.headers
+    }
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw Error(result.error || "API request failed");
+  }
+
+  return result;
+}
+
+async function dispatchGeocode(address) {
+  const data = await dispatchApi(
+    "/api/geocode?address=" + encodeURIComponent(address)
+  );
+
+  if (!data.results?.length) {
+    throw Error("Address not found: " + address);
+  }
+
+  const choices = data.results.filter(p =>
+    Number.isFinite(p.longitude) &&
+    Number.isFinite(p.latitude)
+  );
+
+  if (!choices.length) {
+    throw Error("Invalid coordinates");
+  }
+
+  const choice = prompt(
+    "Confirm matched address:\n" +
+    choices.map((p, i) =>
+      `${i + 1}. ${p.address}`
+    ).join("\n") +
+    "\nEnter result number:",
+    "1"
+  );
+
+  if (choice === null) {
+    throw Error("Address confirmation cancelled");
+  }
+
+  const point = choices[Number(choice) - 1];
+
+  if (!point) {
+    throw Error("Invalid address selection");
+  }
+
+  return [point.longitude, point.latitude];
+}
+
+async function smartDispatch(job) {
+  const eligible = techs.filter(t =>
+    t.active &&
+    roster.some(r =>
+      r.technician_id === t.id &&
+      r.status === "WORKING"
+    ) &&
+    (t.skills || []).some(s =>
+      norm(s) === norm(job.job_type)
+    )
+  );
+
+  if (!eligible.length) {
+    throw Error("No eligible technicians");
+  }
+
+  if (eligible.length > 30) {
+    throw Error("Matrix supports up to 30 technicians");
+  }
+
+  const destination = await dispatchGeocode(job.address);
+  const technicians = [];
+  const skipped = [];
+
+  for (const t of eligible) {
+    const r = roster.find(x =>
+      x.technician_id === t.id
+    );
+
+    const location =
+      r?.start_location || t.base_location;
+
+    if (!location) {
+      skipped.push(t.name + ": missing location");
+      continue;
+    }
+
+    try {
+      const coordinates =
+        await dispatchGeocode(location);
+
+      technicians.push({
+        id: t.id,
+        coordinates
+      });
+    } catch (e) {
+      skipped.push(t.name + ": " + e.message);
+    }
+  }
+
+  if (!technicians.length) {
+    throw Error("No confirmed technician locations");
+  }
+
+  const matrix = await dispatchApi("/api/matrix", {
+    method: "POST",
+    body: JSON.stringify({
+      technicians,
+      destination
+    })
+  });
+
+  const results = matrix.results
+    .filter(r =>
+      Number.isFinite(r.eta_minutes) &&
+      Number.isFinite(r.miles)
+    )
+    .map(r => {
+      const t = techs.find(x => x.id === r.id);
+
+      const workload = jobs.filter(j =>
+        j.technician_id === r.id &&
+        active.includes(j.status)
+      ).length;
+
+      return {
+        ...r,
+        name: t?.name || "Unknown",
+        workload,
+        score: r.eta_minutes + workload * 15
+      };
+    })
+    .sort((a, b) => a.score - b.score);
+
+  return { results, skipped };
+}
