@@ -1,15 +1,64 @@
-export async function onRequestGet({ env }) {
+export async function onRequestPost({ request, env }) {
   const json = (data, status = 200) =>
     Response.json(data, {
       status,
       headers: { "Cache-Control": "no-store" }
     });
 
-  if (!env.ORS_API_KEY) {
-    return json({ error: "ORS API key missing" }, 500);
+  const token = request.headers.get("Authorization");
+
+  if (!token || !token.startsWith("Bearer ")) {
+    return json({ error: "Unauthorized" }, 401);
   }
 
   try {
+    const auth = await fetch(
+      "https://svrlzdfzrymtnsgkldod.supabase.co/auth/v1/user",
+      {
+        headers: {
+          Authorization: token,
+          apikey: "sb_publishable_cYo-qNLSrduSYsHrXNGKew_LtEf9N5S"
+        }
+      }
+    );
+
+    if (!auth.ok) {
+      return json({ error: "Unauthorized" }, 401);
+    }
+
+    if (!env.ORS_API_KEY) {
+      return json({ error: "ORS API key missing" }, 500);
+    }
+
+    const body = await request.json();
+    const { technicians, destination } = body;
+
+    const validPoint = p =>
+      Array.isArray(p) &&
+      p.length === 2 &&
+      p.every(Number.isFinite) &&
+      Math.abs(p[0]) <= 180 &&
+      Math.abs(p[1]) <= 90;
+
+    if (
+      !Array.isArray(technicians) ||
+      technicians.length === 0 ||
+      technicians.length > 30 ||
+      !validPoint(destination) ||
+      !technicians.every(t =>
+        t &&
+        typeof t.id === "string" &&
+        validPoint(t.coordinates)
+      )
+    ) {
+      return json({ error: "Invalid locations" }, 400);
+    }
+
+    const locations = [
+      ...technicians.map(t => t.coordinates),
+      destination
+    ];
+
     const response = await fetch(
       "https://api.heigit.org/openrouteservice/v2/matrix/driving-car",
       {
@@ -19,13 +68,9 @@ export async function onRequestGet({ env }) {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          locations: [
-            [-74.1724, 40.7357],
-            [-74.2107, 40.7282],
-            [-74.177251, 40.737119]
-          ],
-          sources: [0, 1],
-          destinations: [2],
+          locations,
+          sources: technicians.map((_, i) => i),
+          destinations: [technicians.length],
           metrics: ["distance", "duration"],
           units: "mi"
         })
@@ -40,10 +85,9 @@ export async function onRequestGet({ env }) {
     }
 
     const data = await response.json();
-    const technicians = ["Amir", "Antony"];
 
-    const results = technicians.map((name, i) => ({
-      technician: name,
+    const results = technicians.map((t, i) => ({
+      id: t.id,
       miles: data.distances[i][0],
       eta_minutes: data.durations[i][0] === null
         ? null
@@ -57,13 +101,19 @@ export async function onRequestGet({ env }) {
 
     return json({
       success: true,
-      test: true,
       results
     });
 
-  } catch (error) {
+  } catch {
     return json({
       error: "Matrix service unavailable"
     }, 500);
   }
+}
+
+export function onRequestGet() {
+  return Response.json(
+    { error: "Use authenticated POST request" },
+    { status: 405 }
+  );
 }
