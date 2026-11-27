@@ -5,11 +5,6 @@ const db = createClient(
   'sb_publishable_cYo-qNLSrduSYsHrXNGKew_LtEf9N5S'
 );
 
-const companyName = name =>
-  /^(?:Yogev\s+)?24\/7\s+Locksmiths?$/i.test(String(name).trim())
-    ? 'Yogev 24/7 Locksmith'
-    : String(name).trim();
-
 const $ = id => document.getElementById(id);
 
 const el = (tag, text) => {
@@ -17,6 +12,11 @@ const el = (tag, text) => {
   if (text !== undefined) e.textContent = text;
   return e;
 };
+
+const companyName = name =>
+  /^(?:Yogev\s+)?24\/7\s+Locksmiths?$/i.test(String(name).trim())
+    ? 'Yogev 24/7 Locksmith'
+    : String(name).trim();
 
 const active = [
   'ASSIGNED',
@@ -48,6 +48,21 @@ const rosterStatuses = [
   'SHIFT_ENDED'
 ];
 
+const groups = [
+  {
+    title: 'GREEN TECHS',
+    type: 'green',
+    description: 'Car Keys & Lockouts',
+    names: ['Ben', 'Israel', 'Liron', 'Osher', 'Ofek']
+  },
+  {
+    title: 'YELLOW TECHS',
+    type: 'yellow',
+    description: 'Lockout Specialists',
+    names: ['Antony', 'Amir', 'Benson', 'Efi', 'John', 'Aviv']
+  }
+];
+
 const date = (value = new Date()) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/New_York',
@@ -56,12 +71,15 @@ const date = (value = new Date()) =>
     day: '2-digit'
   }).format(value);
 
-setInterval(() => {
+function updateClock() {
   $('clock').textContent =
     new Date().toLocaleString('en-US', {
       timeZone: 'America/New_York'
     }) + ' ET';
-}, 1000);
+}
+
+updateClock();
+setInterval(updateClock, 1000);
 
 let techs = [];
 let jobs = [];
@@ -87,6 +105,7 @@ const run = fn => async (...args) => {
 
 const button = (text, fn) => {
   const b = el('button', text);
+  b.type = 'button';
   b.onclick = run(fn);
   return b;
 };
@@ -149,10 +168,13 @@ const phone = s => (s || '')
   .replace(/^1(?=\d{10,})/, '')
   .slice(0, 10);
 
+/* JOB MESSAGE PARSER */
+
 function parse(raw) {
   raw = raw.replace(/\r\n?/g, '\n');
 
-  const get = re => raw.match(re)?.[1]?.trim() || '';
+  const get = re =>
+    raw.match(re)?.[1]?.trim() || '';
 
   const line = labels => get(
     new RegExp(
@@ -258,7 +280,7 @@ function eligibleTechnicians(job) {
 
 /* TECHNICIAN LOCATION */
 
-function getTechnicianLocation(technician, currentJob) {
+function getTechnicianLocation(technician, currentJob = {}) {
   const r = roster.find(x =>
     x.technician_id === technician.id
   );
@@ -299,6 +321,12 @@ function getTechnicianLocation(technician, currentJob) {
     source: 'BASE_LOCATION'
   };
 }
+
+const sourceLabels = {
+  LAST_COMPLETED_JOB: 'Last completed job',
+  MORNING_CHECK_IN: 'Morning check-in',
+  BASE_LOCATION: 'Base location'
+};
 
 /* SECURE API */
 
@@ -389,32 +417,25 @@ async function dispatchGeocode(address) {
     point.accuracy !== 'EXACT' ||
     point.requires_confirmation !== false;
 
-  if (approximate) {
-    const approved = confirm(
-      'WARNING: Approximate location\n\n' +
-      'Requested: ' + address + '\n' +
-      'Matched: ' + point.address + '\n\n' +
-      'The exact building could not be verified.\n' +
-      'Distance and ETA may be inaccurate.\n\n' +
-      'Use approximate location?'
-    );
-
-    if (!approved) {
-      throw Error('Approximate location rejected');
-    }
+  if (approximate && !confirm(
+    'WARNING: Approximate location\n\n' +
+    'Requested: ' + address + '\n' +
+    'Matched: ' + point.address + '\n\n' +
+    'The exact building could not be verified.\n' +
+    'Distance and ETA may be inaccurate.\n\n' +
+    'Use approximate location?'
+  )) {
+    throw Error('Approximate location rejected');
   }
 
   return {
-    coordinates: [
-      point.longitude,
-      point.latitude
-    ],
+    coordinates: [point.longitude, point.latitude],
     address: point.address,
     accuracy: approximate ? 'APPROXIMATE' : 'EXACT'
   };
 }
 
-/* SMART DISPATCH */
+/* SMART DISPATCH ENGINE */
 
 async function smartDispatch(job) {
   const eligible = eligibleTechnicians(job);
@@ -502,14 +523,10 @@ async function smartDispatch(job) {
     }
   });
 
-  return {
-    results,
-    skipped,
-    destination
-  };
+  return { results, skipped, destination };
 }
 
-/* WHATSAPP COPY */
+/* WHATSAPP */
 
 async function copyDispatchMessage(text) {
   if (!text || !text.trim()) {
@@ -602,7 +619,6 @@ function createWhatsAppButton(job) {
 
 function createSmartDispatchPanel(job, technicianSelect) {
   const panel = el('section');
-
   panel.className = 'smart-dispatch';
 
   panel.style.cssText =
@@ -652,14 +668,6 @@ function createSmartDispatchPanel(job, technicianSelect) {
           card.style.borderColor = '#22c55e';
         }
 
-        const sourceLabels = {
-          LAST_COMPLETED_JOB: 'Last completed job',
-          MORNING_CHECK_IN: 'Morning check-in',
-          BASE_LOCATION: 'Base location'
-        };
-
-        const location = r.location;
-
         card.append(
           el('h3',
             (i === 0 ? 'Recommended: ' : '') + r.name
@@ -673,6 +681,8 @@ function createSmartDispatchPanel(job, technicianSelect) {
           el('p', 'Active jobs: ' + r.workload),
           el('p', 'Priority score: ' + r.score)
         );
+
+        const location = r.location;
 
         if (location) {
           const source = el(
@@ -755,11 +765,6 @@ function createSmartDispatchPanel(job, technicianSelect) {
       btn.disabled = false;
     }
   });
-
-  btn.style.cssText =
-    'background:#2563eb;color:white;' +
-    'padding:10px 16px;border:0;' +
-    'border-radius:8px;cursor:pointer;';
 
   panel.append(btn, output);
 
@@ -1030,91 +1035,572 @@ function renderJob(container, j) {
   container.append(a);
 }
 
-/* ROSTER */
+/* JERSEY PASS STYLES */
 
-function renderRoster(container) {
-  for (const t of techs) {
-    const r = roster.find(x =>
-      x.technician_id === t.id
-    );
+const jerseyStyles = el('style');
 
-    const a = el('article');
-    a.append(el('h2', t.name));
-
-    const st = select(
-      rosterStatuses.map(x => [x, x]),
-      r?.status || 'NOT_CONFIRMED'
-    );
-
-    a.append(st);
-
-    const loc = field(
-      a,
-      'Start location',
-      r?.start_location
-    );
-
-    const start = field(
-      a,
-      'Start time (HH:MM)',
-      r?.start_time
-    );
-
-    a.append(button('Save', async () => {
-      check(await db.from('daily_roster').upsert({
-        technician_id: t.id,
-        work_date: date(),
-        status: st.value,
-        start_location: loc.value,
-        start_time: start.value || null
-      }, {
-        onConflict: 'technician_id,work_date'
-      }));
-
-      await load();
-      msg('Roster saved successfully');
-    }));
-
-    container.append(a);
+jerseyStyles.textContent = `
+  .jersey-board {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: start;
   }
+
+  .jersey-board .tech-group {
+    min-width: 0;
+  }
+
+  .jersey-board .group-heading {
+    display: block;
+    padding: 14px;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .jersey-board .green-group .group-heading {
+    background: #173c2b;
+    color: #86efac;
+  }
+
+  .jersey-board .yellow-group .group-heading {
+    background: #3d341b;
+    color: #fde68a;
+  }
+
+  .jersey-board .group-description {
+    font-size: 11px;
+    opacity: .8;
+    margin-top: 4px;
+    font-weight: 400;
+  }
+
+  .jersey-board .tech-card {
+    padding: 14px;
+    margin-bottom: 10px;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    min-width: 0;
+  }
+
+  .jersey-board .tech-card.green {
+    background: #14251f;
+    border-color: #294b38;
+    border-left: 4px solid #4ade80;
+  }
+
+  .jersey-board .tech-card.yellow {
+    background: #28251c;
+    border-color: #51472a;
+    border-left: 4px solid #facc15;
+  }
+
+  .jersey-board .tech-card.other {
+    background: #141e2e;
+  }
+
+  .jersey-board .tech-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+
+  .jersey-board .tech-name {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .jersey-board .green .tech-name {
+    color: #86efac;
+  }
+
+  .jersey-board .yellow .tech-name {
+    color: #fde68a;
+  }
+
+  .jersey-board .tech-address {
+    background: #101827;
+    color: #e2e8f0;
+    border-radius: 7px;
+    font-size: 13px;
+    margin: 5px 0;
+    padding: 9px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .jersey-board .tech-special {
+    color: #86efac;
+    font-size: 12px;
+    margin: 5px 0 9px;
+  }
+
+  .jersey-board .tech-meta {
+    color: #94a3b8;
+    font-size: 11px;
+    line-height: 1.6;
+  }
+
+  .jersey-board .tech-status {
+    font-size: 10px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-weight: 700;
+  }
+
+  .jersey-board .status-available {
+    color: #86efac;
+    background: #14532d;
+  }
+
+  .jersey-board .status-busy {
+    color: #93c5fd;
+    background: #1e3a5f;
+  }
+
+  .jersey-board .status-off {
+    color: #fca5a5;
+    background: #482525;
+  }
+
+  .jersey-board .status-pending {
+    color: #fde68a;
+    background: #493b1c;
+  }
+
+  .jersey-board details {
+    margin-top: 10px;
+    border-top: 1px solid #ffffff15;
+    padding-top: 9px;
+  }
+
+  .jersey-board summary {
+    cursor: pointer;
+    color: #94a3b8;
+    font-size: 12px;
+  }
+
+  .jersey-board label {
+    display: block;
+    margin: 8px 0;
+    font-size: 12px;
+  }
+
+  .jersey-board input,
+  .jersey-board select {
+    width: 100%;
+    font-size: 12px;
+    padding: 8px;
+  }
+
+  .jersey-board button {
+    font-size: 12px;
+    padding: 8px 12px;
+  }
+
+  @media (max-width: 700px) {
+    .jersey-board {
+      grid-template-columns: 1fr;
+    }
+  }
+`;
+
+document.head.append(jerseyStyles);
+
+/* TECHNICIAN BOARD */
+
+function jerseyStatus(t, r) {
+  if (!t.active) {
+    return ['INACTIVE', 'status-off'];
+  }
+
+  const status = r?.status || 'NOT_CONFIRMED';
+
+  if (status === 'WORKING') {
+    return workload(t.id) > 0
+      ? ['BUSY', 'status-busy']
+      : ['AVAILABLE', 'status-available'];
+  }
+
+  if (
+    status === 'DAY_OFF' ||
+    status === 'SHIFT_ENDED'
+  ) {
+    return [
+      status.replaceAll('_', ' '),
+      'status-off'
+    ];
+  }
+
+  return [
+    status.replaceAll('_', ' '),
+    'status-pending'
+  ];
 }
 
-/* TECHNICIAN SETTINGS */
+function meta(text) {
+  const node = el('div', text);
+  node.className = 'tech-meta';
+  return node;
+}
 
-function renderTechnicians(container) {
-  for (const t of techs) {
-    const a = el('article');
+function addressBox(text) {
+  const node = el('div', text);
+  node.className = 'tech-address';
+  return node;
+}
 
-    a.append(
-      el('h2', t.name + ' · ' + (t.team || ''))
+function completedToday(t) {
+  return jobs.filter(j =>
+    j.technician_id === t.id &&
+    j.status === 'COMPLETED' &&
+    j.completed_at &&
+    Number.isFinite(Date.parse(j.completed_at)) &&
+    date(new Date(j.completed_at)) === date()
+  ).length;
+}
+
+function jerseyCardHeader(t, type, name) {
+  const card = el('div');
+  card.className = 'tech-card ' + type;
+
+  const r = roster.find(
+    x => x.technician_id === t.id
+  );
+
+  const header = el('div');
+  header.className = 'tech-card-header';
+
+  const title = el('div', name);
+  title.className = 'tech-name';
+
+  const [statusText, statusClass] =
+    jerseyStatus(t, r);
+
+  const status = el('span', '● ' + statusText);
+
+  status.className =
+    'tech-status ' + statusClass;
+
+  header.append(title, status);
+  card.append(header);
+
+  if (name.toLowerCase() === 'amir') {
+    const special = el(
+      'div',
+      'Honda & Toyota Keys'
     );
 
-    const sk = field(
-      a,
-      'Verified skills (comma separated exact service names)',
-      (t.skills || []).join(', ')
+    special.className = 'tech-special';
+    card.append(special);
+  }
+
+  return card;
+}
+
+function jerseyGroupBoard(container, createCard) {
+  const board = el('div');
+  board.className = 'jersey-board';
+
+  const displayed = new Set();
+
+  for (const group of groups) {
+    const column = el('div');
+
+    column.className =
+      'tech-group ' + group.type + '-group';
+
+    const heading = el('div');
+    heading.className = 'group-heading';
+
+    heading.append(
+      el('div',
+        group.title + ' (' + group.names.length + ')'
+      )
     );
 
-    const base = field(
-      a,
-      'Base',
-      t.base_location
+    const description = el(
+      'div',
+      group.description
     );
 
-    a.append(button('Save', async () => {
-      check(await db.from('technicians').update({
-        skills: sk.value.split(',')
-          .map(x => x.trim())
-          .filter(Boolean),
-        base_location: base.value
-      }).eq('id', t.id));
+    description.className = 'group-description';
+
+    heading.append(description);
+    column.append(heading);
+
+    for (const name of group.names) {
+      const t = techs.find(x =>
+        String(x.name).trim().toLowerCase() ===
+        name.toLowerCase()
+      );
+
+      if (!t) {
+        const missing = el('div');
+
+        missing.className =
+          'tech-card ' + group.type;
+
+        const title = el('div', name);
+        title.className = 'tech-name';
+
+        missing.append(
+          title,
+          meta('Not configured in database')
+        );
+
+        column.append(missing);
+        continue;
+      }
+
+      displayed.add(t.id);
+
+      column.append(
+        createCard(t, group.type, name)
+      );
+    }
+
+    board.append(column);
+  }
+
+  const otherTechs = techs.filter(
+    t => !displayed.has(t.id)
+  );
+
+  if (otherTechs.length) {
+    const other = el('div');
+
+    other.append(
+      el('h2', 'Other technicians')
+    );
+
+    for (const t of otherTechs) {
+      other.append(
+        createCard(t, 'other', t.name)
+      );
+    }
+
+    board.append(other);
+  }
+
+  container.append(board);
+}
+
+/* JERSEY PASS CARDS */
+
+function jerseyRosterCard(t, type, name) {
+  const card = jerseyCardHeader(
+    t, type, name
+  );
+
+  const r = roster.find(
+    x => x.technician_id === t.id
+  );
+
+  const location = getTechnicianLocation(t);
+
+  card.append(
+    meta('LAST KNOWN LOCATION'),
+    addressBox(
+      location.address || 'No address available'
+    ),
+    meta(
+      sourceLabels[location.source] ||
+      location.source
+    )
+  );
+
+  if (location.completed_at) {
+    card.append(
+      meta(
+        'Updated: ' +
+        new Date(location.completed_at)
+          .toLocaleTimeString('en-US', {
+            timeZone: 'America/New_York',
+            hour: '2-digit',
+            minute: '2-digit'
+          }) + ' ET'
+      )
+    );
+  }
+
+  const activeJobs = jobs.filter(j =>
+    j.technician_id === t.id &&
+    active.includes(j.status)
+  );
+
+  card.append(
+    meta(
+      'Active: ' + activeJobs.length +
+      ' | Completed today: ' + completedToday(t)
+    ),
+    meta(
+      'Start time: ' +
+      (r?.start_time
+        ? String(r.start_time).slice(0, 5)
+        : 'Not confirmed')
+    )
+  );
+
+  if (activeJobs.length) {
+    const jobDetails = el('details');
+
+    jobDetails.append(
+      el('summary',
+        'Active jobs (' + activeJobs.length + ')'
+      )
+    );
+
+    for (const j of activeJobs) {
+      jobDetails.append(
+        meta(
+          j.external_job_id +
+          ' · ' + j.job_type +
+          ' · ' + j.status
+        ),
+        addressBox(j.address)
+      );
+    }
+
+    card.append(jobDetails);
+  }
+
+  const details = el('details');
+
+  details.append(
+    el('summary', 'Morning check-in / Edit')
+  );
+
+  const statusLabel = el(
+    'label',
+    'Work status'
+  );
+
+  const st = select(
+    rosterStatuses.map(x => [
+      x,
+      x.replaceAll('_', ' ')
+    ]),
+    r?.status || 'NOT_CONFIRMED'
+  );
+
+  statusLabel.append(st);
+  details.append(statusLabel);
+
+  const loc = field(
+    details,
+    'Start location',
+    r?.start_location || ''
+  );
+
+  loc.placeholder = t.base_location || '';
+
+  const start = field(
+    details,
+    'Start time',
+    String(r?.start_time || '').slice(0, 5)
+  );
+
+  start.type = 'time';
+
+  details.append(
+    button('Save check-in', async () => {
+      check(
+        await db.from('daily_roster').upsert({
+          technician_id: t.id,
+          work_date: date(),
+          status: st.value,
+          start_location: loc.value.trim(),
+          start_time: start.value || null
+        }, {
+          onConflict: 'technician_id,work_date'
+        })
+      );
 
       await load();
-      msg('Technician saved successfully');
-    }));
+      msg(t.name + ' — check-in saved');
+    })
+  );
 
-    container.append(a);
-  }
+  card.append(details);
+
+  return card;
+}
+
+/* TECHNICIAN SETTINGS CARDS */
+
+function jerseySettingsCard(t, type, name) {
+  const card = jerseyCardHeader(
+    t, type, name
+  );
+
+  card.append(
+    meta('BASE LOCATION'),
+    addressBox(
+      t.base_location || 'Not configured'
+    ),
+    meta(
+      'Verified skills: ' +
+      ((t.skills || []).join(', ') || 'Not configured')
+    )
+  );
+
+  const details = el('details');
+
+  details.append(
+    el('summary', 'Edit technician settings')
+  );
+
+  const sk = field(
+    details,
+    'Verified skills',
+    (t.skills || []).join(', ')
+  );
+
+  const base = field(
+    details,
+    'Base location',
+    t.base_location || ''
+  );
+
+  details.append(
+    button('Save technician', async () => {
+      check(
+        await db.from('technicians').update({
+          skills: sk.value.split(',')
+            .map(x => x.trim())
+            .filter(Boolean),
+          base_location: base.value.trim()
+        }).eq('id', t.id)
+      );
+
+      await load();
+      msg(t.name + ' — settings saved');
+    })
+  );
+
+  card.append(details);
+
+  return card;
+}
+
+function renderRoster(container) {
+  jerseyGroupBoard(
+    container,
+    jerseyRosterCard
+  );
+}
+
+function renderTechnicians(container) {
+  jerseyGroupBoard(
+    container,
+    jerseySettingsCard
+  );
 }
 
 /* REPORTS */
@@ -1123,22 +1609,11 @@ function renderReports(container) {
   for (const t of techs) {
     const a = el('article');
 
-    const list = jobs.filter(j =>
-      j.technician_id === t.id
-    );
-
-    const completedToday = list.filter(j =>
-      j.status === 'COMPLETED' &&
-      j.completed_at &&
-      Number.isFinite(Date.parse(j.completed_at)) &&
-      date(new Date(j.completed_at)) === date()
-    ).length;
-
     a.append(
       el('h2', t.name),
       el('p',
         'Active: ' + workload(t.id) +
-        ' | Completed today: ' + completedToday
+        ' | Completed today: ' + completedToday(t)
       )
     );
 
@@ -1222,3 +1697,5 @@ $('logout').onclick = run(async () => {
 });
 
 run(boot)();
+
+/* END OF APP.JS */
