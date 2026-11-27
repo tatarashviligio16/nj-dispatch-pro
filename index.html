@@ -1,1 +1,838 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827"><title>NJ Dispatch Pro</title><style> *{box-sizing:border-box}body{margin:0;background:#101827;color:#edf2fa;font:15px system-ui}main{max-width:1100px;margin:auto;padding:20px}section,article{background:#1c283a;padding:16px;border-radius:12px;margin:12px 0}input,select,textarea,button{font:inherit;padding:10px;border:1px solid #52627a;border-radius:8px;background:#101827;color:white;max-width:100%}button{background:#245bc9;cursor:pointer}textarea{width:100%}label{display:block;margin:8px 0}nav{display:flex;gap:8px;flex-wrap:wrap}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}.muted{color:#aabbd2}.warn{color:#ffcb78}h1,h2{margin:8px 0} [hidden]{display:none!important} </style><main><h1>NJ DISPATCH PRO</h1><p class="muted" id="clock"></p><section id="login"><h2>Sign in</h2><form id="auth"><label>Email <input type="email" name="email" required></label><label>Password <input type="password" name="password" required></label><button>Sign in</button></form></section><div id="app" hidden><nav><button data-tab="jobs">Jobs</button><button data-tab="roster">Morning check-in</button><button data-tab="techs">Technicians</button><button data-tab="reports">Reports</button><button id="refresh">Refresh</button><button id="logout">Sign out</button></nav><div id="content"></div></div><p id="message" role="status" class="warn"></p></main><script type="module" src="app.js"></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b101b">
+
+<title>NJ Dispatch Pro</title>
+
+<style>
+
+:root {
+  --bg: #0b101b;
+  --sidebar: #101725;
+  --panel: #141e2e;
+  --input: #0e1624;
+  --border: #263449;
+  --text: #edf2fa;
+  --muted: #8e9db3;
+  --blue: #3b82f6;
+  --green: #4ade80;
+  --yellow: #facc15;
+  --red: #f87171;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px system-ui, -apple-system, sans-serif;
+}
+
+main {
+  width: 100%;
+  min-height: 100vh;
+}
+
+h1, h2, h3, p {
+  margin-top: 0;
+}
+
+h1 {
+  font-size: 19px;
+  letter-spacing: 1px;
+}
+
+h2 {
+  font-size: 17px;
+  font-weight: 650;
+}
+
+h3 {
+  font-size: 15px;
+}
+
+p {
+  line-height: 1.6;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.warn {
+  color: var(--yellow);
+}
+
+/* HEADER */
+
+.topbar {
+  height: 76px;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 28px;
+  gap: 16px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-logo {
+  width: 42px;
+  height: 42px;
+  background: #2563eb;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 17px;
+  letter-spacing: -1px;
+}
+
+.brand h1 {
+  margin: 0;
+}
+
+.brand small {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.clock-box {
+  text-align: right;
+}
+
+#clock {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* WORKSPACE */
+
+#app {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  min-height: calc(100vh - 76px);
+}
+
+.sidebar {
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  padding: 24px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.menu-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  padding: 0 12px;
+  margin-bottom: 8px;
+}
+
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+nav button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  background: transparent;
+  color: #aab8cc;
+  border: 1px solid transparent;
+  text-align: left;
+  padding: 13px 12px;
+  font-size: 13px;
+}
+
+nav button:hover {
+  background: #1c293d;
+  color: white;
+}
+
+nav button.active {
+  background: #1b3050;
+  color: #93c5fd;
+  border-color: #294976;
+}
+
+.nav-icon {
+  width: 20px;
+  text-align: center;
+  font-size: 17px;
+}
+
+.sidebar-bottom {
+  margin-top: auto;
+}
+
+.workspace {
+  padding: 26px;
+  min-width: 0;
+}
+
+.workspace-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 22px;
+}
+
+.workspace-header h2 {
+  font-size: 25px;
+  margin-bottom: 5px;
+}
+
+.workspace-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.workspace-tag {
+  color: #93c5fd;
+  border: 1px solid #294976;
+  background: #172944;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* CONTENT */
+
+#content {
+  width: 100%;
+  max-width: 1500px;
+}
+
+section, article {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 18px;
+  border-radius: 12px;
+  margin: 0 0 14px;
+}
+
+article {
+  transition: border-color .15s;
+}
+
+article:hover {
+  border-color: #40536e;
+}
+
+article h2 {
+  margin-bottom: 10px;
+}
+
+article p {
+  color: #b8c6da;
+  margin-bottom: 8px;
+}
+
+article > button,
+article > select {
+  margin: 4px 6px 4px 0;
+}
+
+.job-review {
+  margin-top: 16px;
+  background: #101a29;
+}
+
+.smart-dispatch {
+  background: #101a29;
+  margin-bottom: 0;
+}
+
+/* FORM ELEMENTS */
+
+input, select, textarea, button {
+  font: inherit;
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--input);
+}
+
+input, select, textarea {
+  outline: none;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px #3b82f61a;
+}
+
+textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 120px;
+  line-height: 1.6;
+}
+
+label {
+  display: block;
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+label input,
+label select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
+button {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: white;
+  cursor: pointer;
+  font-weight: 550;
+  transition: background .15s;
+}
+
+button:hover {
+  background: #3475f4;
+}
+
+button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+#logout {
+  color: #fca5a5;
+}
+
+#logout:hover {
+  background: #44232b;
+}
+
+/* JERSEY PASS BOARD */
+
+.jersey-board {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.tech-group {
+  min-width: 0;
+}
+
+.group-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-radius: 9px;
+  padding: 13px 16px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .5px;
+}
+
+.green-group .group-heading {
+  background: #173c2b;
+  color: #86efac;
+  border: 1px solid #285b40;
+}
+
+.yellow-group .group-heading {
+  background: #3d341b;
+  color: #fde68a;
+  border: 1px solid #635229;
+}
+
+.tech-card {
+  border-radius: 10px;
+  padding: 15px;
+  margin-bottom: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.tech-card.green {
+  border-left: 4px solid var(--green);
+}
+
+.tech-card.yellow {
+  border-left: 4px solid var(--yellow);
+}
+
+.tech-card.green .tech-name {
+  color: var(--green);
+}
+
+.tech-card.yellow .tech-name {
+  color: var(--yellow);
+}
+
+.tech-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.tech-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tech-address {
+  background: var(--input);
+  border-radius: 7px;
+  padding: 10px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.tech-special {
+  color: #86efac;
+  background: #173c2b;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  display: inline-block;
+}
+
+.tech-meta {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 8px;
+}
+
+.tech-status {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.status-available {
+  color: var(--green);
+}
+
+.status-busy {
+  color: #fb923c;
+}
+
+.status-off {
+  color: var(--muted);
+}
+
+.status-pending {
+  color: var(--yellow);
+}
+
+/* OFFICE AND DEALER RULES */
+
+.rule-office {
+  background: #382e18;
+  color: #fde68a;
+  border: 1px solid #715d2d;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 10px 0;
+}
+
+.rule-dealer {
+  background: #3c2029;
+  color: #fca5a5;
+  border: 1px solid #743440;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 10px 0;
+}
+
+.rule-approved {
+  background: #173c2b;
+  color: #86efac;
+  border: 1px solid #285b40;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 10px 0;
+}
+
+/* DASHBOARD */
+
+.grid {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+.stat-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 18px;
+  border-radius: 10px;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+/* LOGIN */
+
+#login {
+  max-width: 410px;
+  margin: 90px auto;
+  padding: 32px;
+}
+
+#login h2 {
+  font-size: 24px;
+}
+
+#login button {
+  width: 100%;
+  margin-top: 14px;
+  padding: 13px;
+}
+
+.login-description {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* NOTIFICATIONS */
+
+#message {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  max-width: min(420px, calc(100vw - 48px));
+  background: #1c2c42;
+  border: 1px solid #40536e;
+  padding: 14px 18px;
+  border-radius: 10px;
+  color: #edf2fa;
+  box-shadow: 0 12px 35px #0005;
+  z-index: 1000;
+  margin: 0;
+}
+
+#message:empty {
+  display: none;
+}
+
+/* MOBILE */
+
+@media (max-width: 850px) {
+  #app {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .sidebar nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  nav button {
+    width: auto;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .menu-label {
+    display: none;
+  }
+
+  .workspace {
+    padding: 16px;
+  }
+
+  .topbar {
+    padding: 0 16px;
+  }
+}
+
+@media (max-width: 550px) {
+  .jersey-board {
+    grid-template-columns: 1fr;
+  }
+
+  .brand h1 {
+    font-size: 15px;
+  }
+
+  .brand small {
+    font-size: 9px;
+  }
+
+  .brand-logo {
+    width: 34px;
+    height: 34px;
+  }
+
+  #clock {
+    font-size: 10px;
+  }
+
+  .workspace-header h2 {
+    font-size: 21px;
+  }
+
+  #login {
+    margin: 40px 16px;
+  }
+
+  section, article {
+    padding: 14px;
+  }
+}
+
+</style>
+</head>
+
+<body>
+
+<main>
+
+  <header class="topbar">
+
+    <div class="brand">
+      <div class="brand-logo">NJ</div>
+
+      <div>
+        <h1>NJ DISPATCH PRO</h1>
+        <small>OPERATIONS MANAGEMENT</small>
+      </div>
+    </div>
+
+    <div class="clock-box">
+      <small class="muted">NEW YORK TIME</small>
+      <p id="clock"></p>
+    </div>
+
+  </header>
+
+  <section id="login">
+
+    <h2>Welcome back</h2>
+
+    <p class="login-description">
+      Sign in to your dispatch workspace.
+    </p>
+
+    <form id="auth">
+
+      <label>
+        Email
+        <input
+          type="email"
+          name="email"
+          placeholder="Email address"
+          autocomplete="username"
+          required
+        >
+      </label>
+
+      <label>
+        Password
+        <input
+          type="password"
+          name="password"
+          placeholder="Enter password"
+          autocomplete="current-password"
+          required
+        >
+      </label>
+
+      <button type="submit">
+        Sign in
+      </button>
+
+    </form>
+
+  </section>
+
+  <div id="app" hidden>
+
+    <aside class="sidebar">
+
+      <div>
+
+        <div class="menu-label">WORKSPACE</div>
+
+        <nav>
+
+          <button data-tab="jobs" class="active">
+            <span class="nav-icon">▤</span>
+            Dispatch Board
+          </button>
+
+          <button data-tab="roster">
+            <span class="nav-icon">◎</span>
+            Jersey Pass
+          </button>
+
+          <button data-tab="techs">
+            <span class="nav-icon">♙</span>
+            Technicians
+          </button>
+
+          <button data-tab="reports">
+            <span class="nav-icon">▥</span>
+            Reports
+          </button>
+
+        </nav>
+
+      </div>
+
+      <div class="sidebar-bottom">
+
+        <div class="menu-label">SYSTEM</div>
+
+        <nav>
+
+          <button id="refresh">
+            <span class="nav-icon">↻</span>
+            Refresh
+          </button>
+
+          <button id="logout">
+            <span class="nav-icon">⇥</span>
+            Sign out
+          </button>
+
+        </nav>
+
+      </div>
+
+    </aside>
+
+    <div class="workspace">
+
+      <div class="workspace-header">
+
+        <div>
+
+          <h2 id="page-title">
+            Dispatch Board
+          </h2>
+
+          <p id="page-description">
+            Manage incoming jobs and technician assignments.
+          </p>
+
+        </div>
+
+        <div class="workspace-tag">
+          NEW JERSEY
+        </div>
+
+      </div>
+
+      <div id="content"></div>
+
+    </div>
+
+  </div>
+
+  <p id="message" role="status"></p>
+
+</main>
+
+<script>
+
+const pageInfo = {
+  jobs: [
+    'Dispatch Board',
+    'Manage incoming jobs and technician assignments.'
+  ],
+
+  roster: [
+    'Jersey Pass',
+    'Manage technician availability and starting locations.'
+  ],
+
+  techs: [
+    'Technicians',
+    'Manage technician skills and base locations.'
+  ],
+
+  reports: [
+    'Reports',
+    'Monitor daily dispatch performance.'
+  ]
+};
+
+document.querySelectorAll('[data-tab]').forEach(btn => {
+
+  btn.addEventListener('click', () => {
+
+    document.querySelectorAll('[data-tab]')
+      .forEach(b => b.classList.remove('active'));
+
+    btn.classList.add('active');
+
+    const info = pageInfo[btn.dataset.tab];
+
+    document.getElementById('page-title')
+      .textContent = info[0];
+
+    document.getElementById('page-description')
+      .textContent = info[1];
+
+  });
+
+});
+
+</script>
+
+<script type="module" src="app.js"></script>
+
+</body>
+</html>
