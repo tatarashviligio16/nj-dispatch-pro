@@ -6,7 +6,6 @@ const db = createClient(
 );
 
 const $ = id => document.getElementById(id);
-
 const el = (tag, text) => {
   const e = document.createElement(tag);
   if (text !== undefined) e.textContent = text;
@@ -19,61 +18,38 @@ const companyName = name =>
     : String(name).trim();
 
 const active = [
-  'ASSIGNED',
-  'ACCEPTED',
-  'ON_THE_WAY',
-  'ON_SITE',
-  'IN_PROGRESS'
+  'ASSIGNED', 'ACCEPTED', 'ON_THE_WAY',
+  'ON_SITE', 'IN_PROGRESS'
 ];
 
 const statuses = [
-  'NEW',
-  ...active,
-  'POSTPONED',
-  'SCHEDULED',
-  'NO_ANSWER',
-  'ON_HOLD',
-  'CANCELLED',
-  'COMPLETED',
-  'DUPLICATE'
+  'NEW', ...active, 'POSTPONED', 'SCHEDULED',
+  'NO_ANSWER', 'ON_HOLD', 'CANCELLED',
+  'COMPLETED', 'DUPLICATE'
 ];
 
 const rosterStatuses = [
-  'NOT_CONFIRMED',
-  'WAKE_UP_CALLED',
-  'NO_ANSWER',
-  'WORKING',
-  'STARTING_LATER',
-  'DAY_OFF',
-  'SHIFT_ENDED'
+  ['WORKING', 'AVAILABLE'],
+  ['SLEEPING', 'SLEEPING'],
+  ['DAY_OFF', 'DAY OFF']
 ];
+
+const normalizedRosterStatus = r =>
+  r?.status === 'WORKING' ? 'WORKING' :
+  r?.status === 'DAY_OFF' ? 'DAY_OFF' : 'SLEEPING';
 
 const groups = [
   {
     title: 'GREEN TECHS',
     type: 'green',
     description: 'Car Keys & Lockouts',
-    names: [
-      'Ben',
-      'Israel',
-      'Liron',
-      'Osher',
-      'Ofek'
-    ]
+    names: ['Ben', 'Israel', 'Liron', 'Osher', 'Ofek']
   },
   {
     title: 'YELLOW TECHS',
     type: 'yellow',
     description: 'Lockout Specialists',
-    names: [
-      'Antony',
-      'Amir',
-      'Yuval',
-      'Benson',
-      'Efi',
-      'John',
-      'Aviv'
-    ]
+    names: ['Antony', 'Amir', 'Yuval', 'Benson', 'Efi', 'John', 'Aviv']
   }
 ];
 
@@ -100,6 +76,7 @@ let jobs = [];
 let companies = [];
 let roster = [];
 let tab = 'jobs';
+let loadedDate = '';
 
 const msg = s => $('message').textContent = s;
 
@@ -126,13 +103,11 @@ const button = (text, fn) => {
 
 const select = (options, value) => {
   const s = el('select');
-
   for (const [v, t] of options) {
     const o = el('option', t);
     o.value = v;
     s.append(o);
   }
-
   s.value = value;
   return s;
 };
@@ -140,15 +115,15 @@ const select = (options, value) => {
 const field = (parent, label, value = '') => {
   const l = el('label', label + ' ');
   const i = el('input');
-
   i.value = value ?? '';
   l.append(i);
   parent.append(l);
-
   return i;
 };
 
 async function load() {
+  const today = date();
+
   [techs, jobs, companies, roster] =
     await Promise.all([
       db.from('technicians').select('*').order('name'),
@@ -156,9 +131,10 @@ async function load() {
         .order('created_at', { ascending: false }),
       db.from('companies').select('*'),
       db.from('daily_roster').select('*')
-        .eq('work_date', date())
+        .eq('work_date', today)
     ]).then(rs => rs.map(check));
 
+  loadedDate = today;
   render();
 }
 
@@ -279,6 +255,7 @@ function workload(id, excludeJobId = null) {
 function eligibleTechnicians(job) {
   return techs.filter(t =>
     t.active &&
+    loadedDate === date() &&
     roster.some(r =>
       r.technician_id === t.id &&
       r.status === 'WORKING'
@@ -781,7 +758,6 @@ function createSmartDispatchPanel(job, technicianSelect) {
   });
 
   panel.append(btn, output);
-
   return panel;
 }
 
@@ -1055,217 +1031,213 @@ const jerseyStyles = el('style');
 
 jerseyStyles.textContent = `
   .jersey-board {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
-    align-items: start;
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:18px;
+    align-items:start;
   }
 
   .jersey-board .tech-group {
-    min-width: 0;
+    min-width:0;
   }
 
   .jersey-board .group-heading {
-    display: block;
-    padding: 14px;
-    margin-bottom: 12px;
-    border-radius: 10px;
-    font-size: 16px;
-    font-weight: 700;
+    display:block;
+    padding:14px;
+    margin-bottom:12px;
+    border-radius:10px;
+    font-size:16px;
+    font-weight:700;
   }
 
   .jersey-board .green-group .group-heading {
-    background: #173c2b;
-    color: #86efac;
+    background:#173c2b;
+    color:#86efac;
   }
 
   .jersey-board .yellow-group .group-heading {
-    background: #3d341b;
-    color: #fde68a;
+    background:#3d341b;
+    color:#fde68a;
   }
 
   .jersey-board .group-description {
-    font-size: 11px;
-    opacity: .8;
-    margin-top: 4px;
-    font-weight: 400;
+    font-size:11px;
+    opacity:.8;
+    margin-top:4px;
+    font-weight:400;
   }
 
   .jersey-board .tech-card {
-    padding: 14px;
-    margin-bottom: 10px;
-    border: 1px solid #334155;
-    border-radius: 10px;
-    min-width: 0;
-    transition:
-      background-color .2s ease,
-      border-color .2s ease;
+    padding:14px;
+    margin-bottom:10px;
+    border:1px solid #334155;
+    border-radius:10px;
+    min-width:0;
+    transition:background-color .2s ease,border-color .2s ease;
   }
 
   .jersey-board .tech-card.green {
-    background: #14251f;
-    border-color: #294b38;
-    border-left: 4px solid #4ade80;
+    background:#14251f;
+    border-color:#294b38;
+    border-left:4px solid #4ade80;
   }
 
   .jersey-board .tech-card.yellow {
-    background: #28251c;
-    border-color: #51472a;
-    border-left: 4px solid #facc15;
+    background:#28251c;
+    border-color:#51472a;
+    border-left:4px solid #facc15;
   }
 
   .jersey-board .tech-card.other {
-    background: #141e2e;
+    background:#141e2e;
   }
 
   .jersey-board .tech-card-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 10px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    flex-wrap:wrap;
+    margin-bottom:10px;
   }
 
   .jersey-board .tech-name {
-    font-size: 18px;
-    font-weight: 700;
+    font-size:18px;
+    font-weight:700;
   }
 
   .jersey-board .green .tech-name {
-    color: #86efac;
+    color:#86efac;
   }
 
   .jersey-board .yellow .tech-name {
-    color: #fde68a;
+    color:#fde68a;
   }
 
   .jersey-board .tech-address {
-    background: #101827;
-    color: #e2e8f0;
-    border-radius: 7px;
-    font-size: 13px;
-    margin: 5px 0;
-    padding: 9px;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
+    background:#101827;
+    color:#e2e8f0;
+    border-radius:7px;
+    font-size:13px;
+    margin:5px 0;
+    padding:9px;
+    line-height:1.5;
+    overflow-wrap:anywhere;
   }
 
   .jersey-board .tech-special {
-    color: #86efac;
-    font-size: 12px;
-    margin: 5px 0 9px;
+    color:#86efac;
+    font-size:12px;
+    margin:5px 0 9px;
   }
 
   .jersey-board .tech-meta {
-    color: #94a3b8;
-    font-size: 11px;
-    line-height: 1.6;
+    color:#94a3b8;
+    font-size:11px;
+    line-height:1.6;
   }
 
   .jersey-board .tech-status {
-    font-size: 10px;
-    padding: 5px 8px;
-    border-radius: 6px;
-    font-weight: 700;
+    font-size:10px;
+    padding:5px 8px;
+    border-radius:6px;
+    font-weight:700;
   }
 
   .jersey-board .status-available {
-    color: #86efac;
-    background: #14532d;
+    color:#86efac;
+    background:#14532d;
   }
 
   .jersey-board .status-busy {
-    color: #93c5fd;
-    background: #1e3a5f;
+    color:#93c5fd;
+    background:#1e3a5f;
   }
 
   .jersey-board .status-off {
-    color: #fca5a5;
-    background: #482525;
+    color:#fca5a5;
+    background:#482525;
   }
 
   .jersey-board .status-pending {
-    color: #fde68a;
-    background: #493b1c;
+    color:#fde68a;
+    background:#493b1c;
   }
 
   .jersey-board details {
-    margin-top: 10px;
-    border-top: 1px solid #ffffff15;
-    padding-top: 9px;
+    margin-top:10px;
+    border-top:1px solid #ffffff15;
+    padding-top:9px;
   }
 
   .jersey-board summary {
-    cursor: pointer;
-    color: #94a3b8;
-    font-size: 12px;
+    cursor:pointer;
+    color:#94a3b8;
+    font-size:12px;
   }
 
   .jersey-board label {
-    display: block;
-    margin: 8px 0;
-    font-size: 12px;
+    display:block;
+    margin:8px 0;
+    font-size:12px;
   }
 
   .jersey-board input,
   .jersey-board select {
-    width: 100%;
-    font-size: 12px;
-    padding: 8px;
+    width:100%;
+    font-size:12px;
+    padding:8px;
   }
 
   .jersey-board button {
-    font-size: 12px;
-    padding: 8px 12px;
+    font-size:12px;
+    padding:8px 12px;
   }
 
-  /* RED UNAVAILABLE TECHNICIANS */
-
   .jersey-board .tech-card.unavailable {
-    background: #391b20 !important;
-    border: 1px solid #7f1d1d !important;
-    border-left: 4px solid #ef4444 !important;
+    background:#391b20 !important;
+    border:1px solid #7f1d1d !important;
+    border-left:4px solid #ef4444 !important;
   }
 
   .jersey-board .tech-card.unavailable .tech-name {
-    color: #f87171 !important;
+    color:#f87171 !important;
   }
 
   .jersey-board .tech-card.unavailable .tech-status {
-    color: #fecaca !important;
-    background: #7f1d1d !important;
+    color:#fecaca !important;
+    background:#7f1d1d !important;
   }
 
   .jersey-board .tech-card.unavailable .tech-address {
-    background: #2b151a !important;
-    color: #fecaca !important;
+    background:#2b151a !important;
+    color:#fecaca !important;
   }
 
   .jersey-board .tech-card.unavailable .tech-meta,
   .jersey-board .tech-card.unavailable .tech-special,
   .jersey-board .tech-card.unavailable summary {
-    color: #fca5a5 !important;
+    color:#fca5a5 !important;
   }
 
   .jersey-board .tech-card.unavailable details {
-    border-top-color: #7f1d1d !important;
+    border-top-color:#7f1d1d !important;
   }
 
   .jersey-board .tech-card.unavailable label {
-    color: #fecaca;
+    color:#fecaca;
   }
 
   .jersey-board .tech-card.unavailable input,
   .jersey-board .tech-card.unavailable select {
-    background: #2b151a;
-    border-color: #7f1d1d;
-    color: #fecaca;
+    background:#2b151a;
+    border-color:#7f1d1d;
+    color:#fecaca;
   }
 
-  @media (max-width: 700px) {
+  @media(max-width:700px) {
     .jersey-board {
-      grid-template-columns: 1fr;
+      grid-template-columns:1fr;
     }
   }
 `;
@@ -1278,6 +1250,7 @@ function isTechnicianWorking(t, r) {
   return Boolean(
     t &&
     t.active &&
+    loadedDate === date() &&
     r?.status === 'WORKING'
   );
 }
@@ -1291,7 +1264,9 @@ function jerseyStatus(t, r) {
     return ['INACTIVE', 'status-off'];
   }
 
-  const status = r?.status || 'NOT_CONFIRMED';
+  const status = normalizedRosterStatus(
+    loadedDate === date() ? r : null
+  );
 
   if (status === 'WORKING') {
     return workload(t.id) > 0
@@ -1300,19 +1275,12 @@ function jerseyStatus(t, r) {
   }
 
   return [
-    status.replaceAll('_', ' '),
+    status === 'DAY_OFF' ? 'DAY OFF' : 'SLEEPING',
     'status-off'
   ];
 }
 
 /* AUTOMATIC TECHNICIAN SORTING */
-
-/*
-  Priority 0 = AVAILABLE
-  Priority 1 = BUSY
-  Priority 2 = UNAVAILABLE
-  Priority 3 = NOT CONFIGURED
-*/
 
 function technicianSortPriority(t) {
   if (!t) return 3;
@@ -1374,8 +1342,6 @@ function completedToday(t) {
     date(new Date(j.completed_at)) === date()
   ).length;
 }
-
-/* AUTOMATIC AVAILABILITY COLORS */
 
 function applyAvailabilityColor(card, t, r) {
   card.classList.toggle(
@@ -1469,9 +1435,31 @@ function jerseyGroupBoard(container, createCard) {
         item => item.priority === 1
       ).length;
 
-    const unavailableCount =
-      sortedTechnicians.filter(
-        item => item.priority === 2
+    const sleepingCount =
+      sortedTechnicians.filter(item =>
+        item.technician?.active &&
+        jerseyStatus(
+          item.technician,
+          roster.find(r =>
+            r.technician_id === item.technician.id
+          )
+        )[0] === 'SLEEPING'
+      ).length;
+
+    const offCount =
+      sortedTechnicians.filter(item =>
+        item.technician?.active &&
+        jerseyStatus(
+          item.technician,
+          roster.find(r =>
+            r.technician_id === item.technician.id
+          )
+        )[0] === 'DAY OFF'
+      ).length;
+
+    const inactiveCount =
+      sortedTechnicians.filter(item =>
+        item.technician && !item.technician.active
       ).length;
 
     const missingCount =
@@ -1496,10 +1484,12 @@ function jerseyGroupBoard(container, createCard) {
       'div',
       availableCount + ' Available' +
       ' · ' + busyCount + ' Busy' +
-      ' · ' + unavailableCount + ' Off' +
+      ' · ' + sleepingCount + ' Sleeping' +
+      ' · ' + offCount + ' Off' +
+      (inactiveCount
+        ? ' · ' + inactiveCount + ' Inactive' : '') +
       (missingCount
-        ? ' · ' + missingCount + ' Not configured'
-        : '')
+        ? ' · ' + missingCount + ' Not configured' : '')
     );
 
     availabilitySummary.className =
@@ -1567,6 +1557,75 @@ function jerseyGroupBoard(container, createCard) {
   container.append(board);
 }
 
+/* QUICK STATUS MANAGEMENT */
+
+function createQuickStatus(t, r) {
+  const label = el('label', 'Work status');
+
+  const originalStatus = normalizedRosterStatus(
+    loadedDate === date() ? r : null
+  );
+
+  const st = select(
+    rosterStatuses,
+    originalStatus
+  );
+
+  st.disabled = !t.active;
+
+  st.onchange = run(async () => {
+    const newStatus = st.value;
+
+    if (loadedDate !== date()) {
+      await load();
+      throw Error('New work day. Please select status again.');
+    }
+
+    if (!rosterStatuses.some(([value]) =>
+      value === newStatus
+    )) {
+      st.value = originalStatus;
+      throw Error('Invalid work status');
+    }
+
+    st.disabled = true;
+
+    try {
+      check(
+        await db.from('daily_roster').upsert({
+          technician_id: t.id,
+          work_date: loadedDate,
+          status: newStatus,
+          start_location:
+            r?.start_location || t.base_location || '',
+          start_time: r?.start_time || null
+        }, {
+          onConflict: 'technician_id,work_date'
+        })
+      );
+
+      await load();
+
+      const statusName =
+        rosterStatuses.find(([value]) =>
+          value === newStatus
+        )?.[1];
+
+      msg(t.name + ' — ' + statusName + ' saved');
+
+    } catch (e) {
+      st.value = originalStatus;
+      throw e;
+    } finally {
+      st.disabled = !t.active;
+    }
+  });
+
+  label.append(st);
+
+  return label;
+}
+
 /* JERSEY PASS CARDS */
 
 function jerseyRosterCard(t, type, name) {
@@ -1577,6 +1636,8 @@ function jerseyRosterCard(t, type, name) {
   const r = roster.find(
     x => x.technician_id === t.id
   );
+
+  card.append(createQuickStatus(t, r));
 
   const location = getTechnicianLocation(t);
 
@@ -1652,22 +1713,6 @@ function jerseyRosterCard(t, type, name) {
     el('summary', 'Morning check-in / Edit')
   );
 
-  const statusLabel = el(
-    'label',
-    'Work status'
-  );
-
-  const st = select(
-    rosterStatuses.map(x => [
-      x,
-      x.replaceAll('_', ' ')
-    ]),
-    r?.status || 'NOT_CONFIRMED'
-  );
-
-  statusLabel.append(st);
-  details.append(statusLabel);
-
   const loc = field(
     details,
     'Start location',
@@ -1686,11 +1731,16 @@ function jerseyRosterCard(t, type, name) {
 
   details.append(
     button('Save check-in', async () => {
+      if (loadedDate !== date()) {
+        await load();
+        throw Error('New work day. Please enter check-in again.');
+      }
+
       check(
         await db.from('daily_roster').upsert({
           technician_id: t.id,
-          work_date: date(),
-          status: st.value,
+          work_date: loadedDate,
+          status: normalizedRosterStatus(r),
           start_location: loc.value.trim(),
           start_time: start.value || null
         }, {
@@ -1855,10 +1905,15 @@ async function boot() {
 }
 
 document.querySelectorAll('[data-tab]').forEach(b => {
-  b.onclick = () => {
+  b.onclick = run(async () => {
     tab = b.dataset.tab;
-    render();
-  };
+
+    if (loadedDate !== date()) {
+      await load();
+    } else {
+      render();
+    }
+  });
 });
 
 $('refresh').onclick = run(load);
@@ -1870,6 +1925,7 @@ $('logout').onclick = run(async () => {
   techs = [];
   companies = [];
   roster = [];
+  loadedDate = '';
 
   $('content').replaceChildren();
 
