@@ -175,3 +175,111 @@ async function smartDispatch(job) {
 
   return { results, skipped };
 }
+
+function addSmartDispatchButtons() {
+  if (tab !== "jobs") return;
+
+  const articles = $("content").querySelectorAll("article");
+
+  articles.forEach((article, index) => {
+    const job = jobs[index];
+
+    if (!job || article.querySelector(".smart-dispatch")) {
+      return;
+    }
+
+    if (["COMPLETED", "CANCELLED", "DUPLICATE"].includes(job.status)) {
+      return;
+    }
+
+    const panel = el("section");
+    panel.className = "smart-dispatch";
+    panel.style.cssText =
+      "margin-top:12px;padding:12px;border:1px solid #64748b;border-radius:10px;";
+
+    const output = el("div");
+
+    const btn = button("Smart Dispatch", async () => {
+      btn.disabled = true;
+      output.replaceChildren(el("p", "Calculating routes..."));
+
+      try {
+        const { results, skipped } = await smartDispatch(job);
+
+        output.replaceChildren();
+
+        if (!results.length) {
+          output.append(el("p", "No available routes"));
+        }
+
+        results.forEach((r, i) => {
+          const card = el("div");
+
+          card.style.cssText =
+            "padding:12px;margin:8px 0;border:1px solid #64748b;border-radius:8px;";
+
+          if (i === 0) {
+            card.style.borderColor = "#22c55e";
+          }
+
+          card.append(
+            el("h3", (i === 0 ? "Recommended: " : "") + r.name),
+            el("p", "Distance: " + r.miles.toFixed(2) + " miles"),
+            el("p", "Driving ETA: " + r.eta_minutes + " min"),
+            el("p", "Active jobs: " + r.workload),
+            el("p", "Priority score: " + r.score)
+          );
+
+          card.append(button("Select technician", () => {
+            const technicianSelect = Array.from(
+              article.querySelectorAll("select")
+            ).find(s =>
+              Array.from(s.options).some(o =>
+                o.textContent === "Select eligible technician"
+              )
+            );
+
+            if (!technicianSelect) {
+              throw Error("Technician selector not found");
+            }
+
+            technicianSelect.value = r.id;
+
+            if (technicianSelect.value !== r.id) {
+              throw Error("Technician is no longer eligible");
+            }
+
+            msg(r.name + " selected. Review and press Assign.");
+          }));
+
+          output.append(card);
+        });
+
+        skipped.forEach(s =>
+          output.append(el("p", "Skipped: " + s))
+        );
+
+      } catch (e) {
+        output.replaceChildren(el("p", e.message));
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    btn.style.cssText =
+      "background:#2563eb;color:white;padding:10px 16px;border:0;border-radius:8px;cursor:pointer;";
+
+    panel.append(btn, output);
+    article.append(panel);
+  });
+}
+
+const dispatchObserver = new MutationObserver(() => {
+  addSmartDispatchButtons();
+});
+
+dispatchObserver.observe($("content"), {
+  childList: true
+});
+
+addSmartDispatchButtons();
