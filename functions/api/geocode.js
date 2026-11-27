@@ -18,6 +18,125 @@ export async function onRequestGet({ request, env }) {
     return json({ error: "Unauthorized" }, 401);
   }
 
+  const normalize = value =>
+    String(value || "")
+      .toLowerCase()
+      .replace(
+        /\b(street|avenue|road|drive|boulevard|court|place|lane|terrace|parkway|highway|north|south|east|west)\b/g,
+        word => ({
+          street: "st",
+          avenue: "ave",
+          road: "rd",
+          drive: "dr",
+          boulevard: "blvd",
+          court: "ct",
+          place: "pl",
+          lane: "ln",
+          terrace: "ter",
+          parkway: "pkwy",
+          highway: "hwy",
+          north: "n",
+          south: "s",
+          east: "e",
+          west: "w"
+        })[word]
+      )
+      .replace(/[^a-z0-9]/g, "");
+
+  function parseAddress(value) {
+    const clean = String(value || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/\s*,\s*/g, ", ");
+
+    const zip =
+      clean.match(
+        /\b(\d{5})(?:-\d{4})?\s*$/
+      )?.[1] || "";
+
+    const state =
+      clean.match(
+        /\b(NJ|NY|PA|CT|DE)\b(?=\s*,?\s*(?:\d{5}(?:-\d{4})?)?\s*$)/i
+      )?.[1]?.toUpperCase() || "";
+
+    const house =
+      clean.match(
+        /^(\d+[a-zA-Z]?(?:-\d+)?)\s+/
+      )?.[1] || "";
+
+    const parts = clean.split(",")
+      .map(x => x.trim())
+      .filter(Boolean);
+
+    const street = house
+      ? parts[0]
+          .replace(
+            /^\d+[a-zA-Z]?(?:-\d+)?\s+/,
+            ""
+          )
+          .replace(
+            /\s+(?:apt|unit|suite|#)\s*[\w-]+$/i,
+            ""
+          )
+      : "";
+
+    let city = "";
+
+    if (house && parts.length > 1) {
+      city = parts.slice(1)
+        .join(" ")
+        .replace(
+          /\b(NJ|NY|PA|CT|DE)\b.*$/i,
+          ""
+        )
+        .replace(/\b\d{5}(?:-\d{4})?$/, "")
+        .trim();
+    }
+
+    if (!house) {
+      city = clean
+        .replace(
+          /\b(NJ|NY|PA|CT|DE)\b.*$/i,
+          ""
+        )
+        .replace(/,\s*$/, "")
+        .trim();
+    }
+
+    return {
+      clean,
+      house,
+      street,
+      city,
+      state,
+      zip
+    };
+  }
+
+  function validCoordinates(lon, lat) {
+    return Number.isFinite(lon) &&
+      Number.isFinite(lat) &&
+      Math.abs(lon) <= 180 &&
+      Math.abs(lat) <= 90;
+  }
+
+  function uniqueResults(results) {
+    const seen = new Set();
+
+    return results.filter(result => {
+      const key = [
+        normalize(result.address),
+        result.longitude.toFixed(5),
+        result.latitude.toFixed(5)
+      ].join("|");
+
+      if (seen.has(key)) return false;
+
+      seen.add(key);
+      return true;
+    });
+  }
+
   try {
     const auth = await fetch(
       `${SUPABASE_URL}/auth/v1/user`,
@@ -48,300 +167,353 @@ export async function onRequestGet({ request, env }) {
       return json({ error: "Invalid address" }, 400);
     }
 
-    if (!env.ORS_API_KEY) {
-      return json({ error: "ORS API key missing" }, 500);
+    const input = parseAddress(address);
+
+    let results = [];
+    let providerErrors = [];
+
+    /* US CENSUS — PRIMARY PROVIDER */
+
+    if (input.house) {
+      try {
+        const census = new URL(
+          "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress"
+        );
+
+        census.searchParams.set(
+          "address",
+          input.clean
+        );
+
+        census.searchParams.set(
+          "benchmark",
+          "Public_AR_Current"
+        );
+
+        census.searchParams.set(
+          "format",
+          "json"
+        );
+
+        const response = await fetch(census, {
+          signal: AbortSignal.timeout(12000)
+        });
+
+        if (!response.ok) {
+          throw Error(
+            "Census HTTP " + response.status
+          );
+        }
+
+        const data = await response.json();
+
+        const matches =
+          data.result?.addressMatches || [];
+
+        for (const match of matches) {
+          const longitude = match.coordinates?.x;
+          const latitude = match.coordinates?.y;
+
+          if (!validCoordinates(
+            longitude,
+            latitude
+          )) {
+            continue;
+          }
+
+          const c = match.addressComponents || {};
+
+          const matched =
+            parseAddress(match.matchedAddress);
+
+          const houseMatch = Boolean(
+            input.house &&
+            normalize(input.house) ===
+              normalize(matched.house)
+          );
+
+          const streetMatch = Boolean(
+            input.street &&
+            normalize(input.street) ===
+              normalize(matched.street)
+          );
+
+          const cityMatch = Boolean(
+            input.city &&
+            normalize(input.city) ===
+              normalize(c.city)
+          );
+
+          const stateMatch = Boolean(
+            input.state &&
+            input.state === c.state
+          );
+
+          const zipMatch = Boolean(
+            input.zip &&
+            input.zip === c.zip
+          );
+
+          const exact = Boolean(
+            houseMatch &&
+            streetMatch &&
+            cityMatch &&
+            stateMatch &&
+            (!input.zip || zipMatch)
+          );
+
+          results.push({
+            address: match.matchedAddress,
+            longitude,
+            latitude,
+            confidence: null,
+
+            accuracy: exact
+              ? "EXACT"
+              : "APPROXIMATE",
+
+            coordinate_accuracy:
+              "INTERPOLATED",
+
+            provider: "US_CENSUS",
+
+            house_number:
+              matched.house || null,
+
+            street:
+              matched.street || null,
+
+            city: c.city || null,
+            state: c.state || null,
+            zip_code: c.zip || null,
+
+            layer: "address",
+
+            requires_confirmation: !exact,
+
+            score: exact ? 1000 : 100,
+
+            verification: {
+              house_match: houseMatch,
+              street_match: streetMatch,
+              city_match: cityMatch,
+              state_match: stateMatch,
+              zip_match: zipMatch
+            }
+          });
+        }
+
+      } catch (error) {
+        providerErrors.push(
+          "US Census: " + error.message
+        );
+      }
     }
 
-    const cleanAddress = address
-      .replace(/\s+/g, " ")
-      .replace(/\s*,\s*/g, ", ")
-      .trim();
+    /* PELIAS — FALLBACK PROVIDER */
 
-    const houseNumber =
-      cleanAddress.match(
-        /^(\d+[a-zA-Z]?(?:-\d+)?)\s+/
-      )?.[1] || "";
-
-    const zipCode =
-      cleanAddress.match(
-        /\b(\d{5})(?:-\d{4})?\s*$/
-      )?.[1] || "";
-
-    const state =
-      cleanAddress.match(
-        /\b(NJ|NY|PA|CT|DE)\b(?=\s*(?:\d{5}(?:-\d{4})?)?\s*$)/i
-      )?.[1]?.toUpperCase() || "";
-
-    const parts = cleanAddress
-      .split(",")
-      .map(x => x.trim())
-      .filter(Boolean);
-
-    const streetInput = parts[0]
-      .replace(
-        /^\d+[a-zA-Z]?(?:-\d+)?\s+/,
-        ""
+    const censusExact = uniqueResults(
+      results.filter(
+        result => result.accuracy === "EXACT"
       )
-      .replace(
-        /\s+(?:apt|suite|unit|#)\s*[\w-]+$/i,
-        ""
-      );
-
-    const cityInput = parts.length >= 3
-      ? parts[parts.length - 2]
-      : parts.length === 2
-        ? parts[1]
-          .replace(
-            /\b(NJ|NY|PA|CT|DE)\b.*$/i,
-            ""
-          )
-          .trim()
-        : "";
-
-    const normalize = value =>
-      String(value || "")
-        .toLowerCase()
-        .replace(
-          /\b(street|avenue|road|drive|boulevard|court|place|lane|terrace|parkway|highway|north|south|east|west)\b/g,
-          word => ({
-            street: "st",
-            avenue: "ave",
-            road: "rd",
-            drive: "dr",
-            boulevard: "blvd",
-            court: "ct",
-            place: "pl",
-            lane: "ln",
-            terrace: "ter",
-            parkway: "pkwy",
-            highway: "hwy",
-            north: "n",
-            south: "s",
-            east: "e",
-            west: "w"
-          })[word]
-        )
-        .replace(/[^a-z0-9]/g, "");
-
-    async function search(text, layers = "") {
-      const api = new URL(
-        "https://api.heigit.org/pelias/v1/search"
-      );
-
-      api.searchParams.set("text", text);
-      api.searchParams.set("boundary.country", "USA");
-      api.searchParams.set("size", "10");
-
-      if (layers) {
-        api.searchParams.set("layers", layers);
-      }
-
-      const response = await fetch(api, {
-        headers: {
-          Authorization: env.ORS_API_KEY
-        }
-      });
-
-      if (!response.ok) {
-        return {
-          error: response.status,
-          features: []
-        };
-      }
-
-      const data = await response.json();
-
-      return {
-        features: Array.isArray(data.features)
-          ? data.features
-          : []
-      };
-    }
-
-    function evaluate(feature) {
-      const p = feature.properties || {};
-      const coordinates =
-        feature.geometry?.coordinates;
-
-      if (
-        !Array.isArray(coordinates) ||
-        coordinates.length !== 2 ||
-        !coordinates.every(Number.isFinite) ||
-        Math.abs(coordinates[0]) > 180 ||
-        Math.abs(coordinates[1]) > 90 ||
-        !p.label
-      ) {
-        return null;
-      }
-
-      const resultState =
-        String(p.region_a || "").toUpperCase();
-
-      if (
-        state &&
-        resultState &&
-        resultState !== state
-      ) {
-        return null;
-      }
-
-      const houseMatch = Boolean(
-        houseNumber &&
-        String(p.housenumber || "").toLowerCase() ===
-          houseNumber.toLowerCase()
-      );
-
-      const streetMatch = Boolean(
-        streetInput &&
-        p.street &&
-        normalize(p.street) ===
-          normalize(streetInput)
-      );
-
-      const cityMatch = Boolean(
-        cityInput &&
-        [p.locality, p.localadmin, p.borough]
-          .filter(Boolean)
-          .some(city =>
-            normalize(city) === normalize(cityInput)
-          )
-      );
-
-      const zipMatch = Boolean(
-        zipCode &&
-        String(p.postalcode || "").slice(0, 5) === zipCode
-      );
-
-      const stateMatch = Boolean(
-        state && resultState === state
-      );
-
-      const exact = Boolean(
-        p.layer === "address" &&
-        houseMatch &&
-        streetMatch &&
-        cityMatch &&
-        stateMatch &&
-        (!zipCode || zipMatch) &&
-        p.match_type !== "fallback"
-      );
-
-      const confidenceValue =
-        Number(p.confidence || 0);
-
-      const confidence =
-        Number.isFinite(confidenceValue)
-          ? confidenceValue
-          : 0;
-
-      const score =
-        (exact ? 1000 : 0) +
-        (houseMatch ? 100 : 0) +
-        (streetMatch ? 60 : 0) +
-        (cityMatch ? 40 : 0) +
-        (zipMatch ? 30 : 0) +
-        (stateMatch ? 20 : 0) +
-        confidence * 10;
-
-      return {
-        address: p.label,
-        longitude: coordinates[0],
-        latitude: coordinates[1],
-        confidence,
-        accuracy: exact
-          ? "EXACT"
-          : "APPROXIMATE",
-        house_number: p.housenumber || null,
-        street: p.street || null,
-        city: p.locality || p.localadmin || null,
-        state: resultState || null,
-        zip_code: p.postalcode || null,
-        layer: p.layer || null,
-        requires_confirmation: !exact,
-        score,
-        verification: {
-          house_match: houseMatch,
-          street_match: streetMatch,
-          city_match: cityMatch,
-          zip_match: zipMatch,
-          state_match: stateMatch
-        }
-      };
-    }
-
-    const primary = await search(
-      cleanAddress,
-      "address"
     );
 
-    let features = [...primary.features];
+    if (!censusExact.length && env.ORS_API_KEY) {
+      try {
+        const api = new URL(
+          "https://api.heigit.org/pelias/v1/search"
+        );
 
-    const hasExact = () =>
-      features.some(feature =>
-        evaluate(feature)?.accuracy === "EXACT"
-      );
+        api.searchParams.set(
+          "text",
+          input.clean
+        );
 
-    if (!hasExact() && houseNumber && cityInput && state) {
-      const alternateAddress = [
-        houseNumber + " " + streetInput,
-        cityInput,
-        state
-      ].join(", ");
+        api.searchParams.set(
+          "boundary.country",
+          "USA"
+        );
 
-      const alternate = await search(
-        alternateAddress,
-        "address"
-      );
+        api.searchParams.set(
+          "size",
+          "10"
+        );
 
-      features.push(...alternate.features);
-    }
+        const response = await fetch(api, {
+          headers: {
+            Authorization: env.ORS_API_KEY
+          },
+          signal: AbortSignal.timeout(12000)
+        });
 
-    if (!hasExact()) {
-      const fallback = await search(cleanAddress);
-
-      if (fallback.error && !features.length) {
-        return json({
-          error: "Geocoding request failed",
-          status: fallback.error
-        }, 502);
-      }
-
-      features.push(...fallback.features);
-    }
-
-    const seen = new Set();
-
-    const results = features
-      .map(evaluate)
-      .filter(Boolean)
-      .sort((a, b) => b.score - a.score)
-      .filter(result => {
-        const key = [
-          normalize(result.address),
-          result.longitude.toFixed(5),
-          result.latitude.toFixed(5)
-        ].join("|");
-
-        if (seen.has(key)) {
-          return false;
+        if (!response.ok) {
+          throw Error(
+            "Pelias HTTP " + response.status
+          );
         }
 
-        seen.add(key);
-        return true;
-      })
-      .slice(0, 5);
+        const data = await response.json();
+
+        for (const feature of data.features || []) {
+          const p = feature.properties || {};
+
+          const coordinates =
+            feature.geometry?.coordinates || [];
+
+          const [longitude, latitude] = coordinates;
+
+          if (
+            !p.label ||
+            !validCoordinates(longitude, latitude)
+          ) {
+            continue;
+          }
+
+          const resultState =
+            String(p.region_a || "").toUpperCase();
+
+          if (
+            input.state &&
+            resultState &&
+            input.state !== resultState
+          ) {
+            continue;
+          }
+
+          const houseMatch = Boolean(
+            input.house &&
+            normalize(input.house) ===
+              normalize(p.housenumber)
+          );
+
+          const streetMatch = Boolean(
+            input.street &&
+            normalize(input.street) ===
+              normalize(p.street)
+          );
+
+          const cityMatch = Boolean(
+            input.city &&
+            [
+              p.locality,
+              p.localadmin,
+              p.borough
+            ].filter(Boolean).some(city =>
+              normalize(city) ===
+              normalize(input.city)
+            )
+          );
+
+          const stateMatch = Boolean(
+            input.state &&
+            input.state === resultState
+          );
+
+          const zipMatch = Boolean(
+            input.zip &&
+            input.zip ===
+              String(p.postalcode || "").slice(0, 5)
+          );
+
+          const exact = Boolean(
+            p.layer === "address" &&
+            houseMatch &&
+            streetMatch &&
+            cityMatch &&
+            stateMatch &&
+            (!input.zip || zipMatch) &&
+            p.match_type !== "fallback"
+          );
+
+          const confidence =
+            Number(p.confidence || 0);
+
+          const score =
+            (exact ? 1000 : 0) +
+            (houseMatch ? 100 : 0) +
+            (streetMatch ? 60 : 0) +
+            (cityMatch ? 40 : 0) +
+            (zipMatch ? 30 : 0) +
+            (stateMatch ? 20 : 0) +
+            (Number.isFinite(confidence)
+              ? confidence * 10
+              : 0);
+
+          results.push({
+            address: p.label,
+            longitude,
+            latitude,
+            confidence,
+
+            accuracy: exact
+              ? "EXACT"
+              : "APPROXIMATE",
+
+            coordinate_accuracy:
+              "PROVIDER_ESTIMATE",
+
+            provider: "PELIAS",
+
+            house_number:
+              p.housenumber || null,
+
+            street: p.street || null,
+
+            city:
+              p.locality ||
+              p.localadmin ||
+              p.borough ||
+              null,
+
+            state: resultState || null,
+
+            zip_code:
+              p.postalcode || null,
+
+            layer: p.layer || null,
+
+            requires_confirmation: !exact,
+
+            score,
+
+            verification: {
+              house_match: houseMatch,
+              street_match: streetMatch,
+              city_match: cityMatch,
+              state_match: stateMatch,
+              zip_match: zipMatch
+            }
+          });
+        }
+
+      } catch (error) {
+        providerErrors.push(
+          "Pelias: " + error.message
+        );
+      }
+    }
+
+    results = uniqueResults(
+      results.sort((a, b) => b.score - a.score)
+    );
 
     if (!results.length) {
       return json({
-        error: "Address not found"
-      }, 404);
+        error: providerErrors.length
+          ? "Address could not be resolved"
+          : "Address not found",
+
+        provider_errors: providerErrors
+
+      }, providerErrors.length ? 502 : 404);
     }
 
     const exactResults = results.filter(
       result => result.accuracy === "EXACT"
     );
 
-    const uniqueExact = exactResults.length === 1;
+    const uniqueExact =
+      exactResults.length === 1;
 
     const best = uniqueExact
       ? exactResults[0]
@@ -349,21 +521,35 @@ export async function onRequestGet({ request, env }) {
 
     return json({
       success: true,
+
       input_address: address,
+
       exact_match: uniqueExact,
+
       automatic_match: uniqueExact,
+
       best_result: best,
+
+      provider: best?.provider || null,
+
+      coordinate_accuracy:
+        best?.coordinate_accuracy || null,
+
       verification_status: uniqueExact
         ? "VERIFIED"
         : exactResults.length > 1
           ? "AMBIGUOUS"
           : "UNVERIFIED",
+
       warning: uniqueExact
         ? null
         : exactResults.length > 1
           ? "Multiple matching addresses found"
-          : "Exact building address could not be verified",
-      results
+          : "Exact address could not be verified",
+
+      provider_errors: providerErrors,
+
+      results: results.slice(0, 5)
     });
 
   } catch {
