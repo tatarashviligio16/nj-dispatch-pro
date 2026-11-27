@@ -6,6 +6,7 @@ const db = createClient(
 );
 
 const $ = id => document.getElementById(id);
+
 const el = (tag, text) => {
   const e = document.createElement(tag);
   if (text !== undefined) e.textContent = text;
@@ -49,7 +50,10 @@ const groups = [
     title: 'YELLOW TECHS',
     type: 'yellow',
     description: 'Lockout Specialists',
-    names: ['Antony', 'Amir', 'Yuval', 'Benson', 'Efi', 'John', 'Aviv']
+    names: [
+      'Antony', 'Amir', 'Yuval', 'Benson',
+      'Efi', 'John', 'Aviv'
+    ]
   }
 ];
 
@@ -103,11 +107,13 @@ const button = (text, fn) => {
 
 const select = (options, value) => {
   const s = el('select');
+
   for (const [v, t] of options) {
     const o = el('option', t);
     o.value = v;
     s.append(o);
   }
+
   s.value = value;
   return s;
 };
@@ -158,7 +164,7 @@ const phone = s => (s || '')
   .replace(/^1(?=\d{10,})/, '')
   .slice(0, 10);
 
-/* JOB MESSAGE PARSER */
+/* JOB PARSER */
 
 function parse(raw) {
   raw = raw.replace(/\r\n?/g, '\n');
@@ -276,20 +282,18 @@ function getTechnicianLocation(technician, currentJob = {}) {
     x.technician_id === technician.id
   );
 
-  const completedJobs = jobs
-    .filter(j =>
-      j.id !== currentJob.id &&
-      j.technician_id === technician.id &&
-      j.status === 'COMPLETED' &&
-      j.completed_at &&
-      Number.isFinite(Date.parse(j.completed_at)) &&
-      j.address &&
-      date(new Date(j.completed_at)) === date()
-    )
-    .sort((a, b) =>
-      Date.parse(b.completed_at) -
-      Date.parse(a.completed_at)
-    );
+  const completedJobs = jobs.filter(j =>
+    j.id !== currentJob.id &&
+    j.technician_id === technician.id &&
+    j.status === 'COMPLETED' &&
+    j.completed_at &&
+    Number.isFinite(Date.parse(j.completed_at)) &&
+    j.address &&
+    date(new Date(j.completed_at)) === date()
+  ).sort((a, b) =>
+    Date.parse(b.completed_at) -
+    Date.parse(a.completed_at)
+  );
 
   if (completedJobs.length) {
     return {
@@ -346,9 +350,32 @@ async function dispatchApi(path, options = {}) {
   return result;
 }
 
-/* ADDRESS VERIFICATION */
+/* AUTOMATIC GEOCODING — NO POPUPS */
 
-async function dispatchGeocode(address) {
+const geocodeCache = new Map();
+
+async function dispatchGeocode(
+  address,
+  allowArea = false
+) {
+  address = String(address || '').trim();
+
+  if (!address) {
+    throw Error('Missing address');
+  }
+
+  const cacheKey =
+    address.toLowerCase() + '|' + allowArea;
+
+  const cached = geocodeCache.get(cacheKey);
+
+  if (
+    cached &&
+    Date.now() - cached.savedAt < 3600000
+  ) {
+    return cached.point;
+  }
+
   const data = await dispatchApi(
     '/api/geocode?address=' +
     encodeURIComponent(address)
@@ -361,69 +388,84 @@ async function dispatchGeocode(address) {
     Math.abs(p.latitude) <= 90
   );
 
-  if (!choices.length) {
-    throw Error('Address not found: ' + address);
-  }
-
   const exact = choices.filter(p =>
     p.accuracy === 'EXACT' &&
     p.requires_confirmation === false
   );
 
-  let point;
+  let point = null;
+  let accuracy = 'EXACT';
 
-  if (exact.length === 1) {
+  if (
+    exact.length === 1 &&
+    data.automatic_match === true
+  ) {
     point = exact[0];
-  } else {
-    const choice = prompt(
-      'ADDRESS VERIFICATION\n\n' +
-      'Original: ' + address + '\n\n' +
-      choices.map((p, i) =>
-        (i + 1) + '. ' + p.address +
-        '\nAccuracy: ' +
-        (p.accuracy === 'EXACT'
-          ? 'EXACT'
-          : 'APPROXIMATE')
-      ).join('\n\n') +
-      '\n\nEnter result number or Cancel:',
-      ''
+  }
+
+  const hasHouseNumber =
+    /^\s*\d+[a-zA-Z]?(?:-\d+)?\s+/.test(address);
+
+  if (!point && allowArea && !hasHouseNumber) {
+    const zip =
+      address.match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1] || '';
+
+    const state =
+      address.match(
+        /\b(NJ|NY|PA|CT|DE)\b(?=\s*(?:\d{5}(?:-\d{4})?)?\s*$)/i
+      )?.[1]?.toUpperCase() || '';
+
+    const city = address
+      .replace(/\b(NJ|NY|PA|CT|DE)\b.*$/i, '')
+      .replace(/,\s*$/, '')
+      .trim();
+
+    const areaChoices = choices.filter(p =>
+      ['locality', 'localadmin', 'borough', 'postalcode']
+        .includes(p.layer) &&
+      Boolean(state && p.state === state) &&
+      Boolean(zip && String(p.zip_code || '').slice(0, 5) === zip) &&
+      Boolean(city && norm(p.city) === norm(city))
     );
 
-    if (choice === null) {
-      throw Error('Address verification cancelled');
-    }
+    if (areaChoices.length) {
+      const first = areaChoices[0];
 
-    if (!/^\d+$/.test(choice.trim())) {
-      throw Error('Invalid address selection');
-    }
+      const consistent = areaChoices.every(p =>
+        Math.abs(p.longitude - first.longitude) < 0.01 &&
+        Math.abs(p.latitude - first.latitude) < 0.01
+      );
 
-    point = choices[Number(choice) - 1];
-
-    if (!point) {
-      throw Error('Invalid address selection');
+      if (consistent) {
+        point = first;
+        accuracy = 'APPROXIMATE';
+      }
     }
   }
 
-  const approximate =
-    point.accuracy !== 'EXACT' ||
-    point.requires_confirmation !== false;
-
-  if (approximate && !confirm(
-    'WARNING: Approximate location\n\n' +
-    'Requested: ' + address + '\n' +
-    'Matched: ' + point.address + '\n\n' +
-    'The exact building could not be verified.\n' +
-    'Distance and ETA may be inaccurate.\n\n' +
-    'Use approximate location?'
-  )) {
-    throw Error('Approximate location rejected');
+  if (!point) {
+    throw Error(
+      'Address verification required: ' + address +
+      '. ' +
+      (data.warning || 'Exact location could not be verified.')
+    );
   }
 
-  return {
-    coordinates: [point.longitude, point.latitude],
+  const result = {
+    coordinates: [
+      point.longitude,
+      point.latitude
+    ],
     address: point.address,
-    accuracy: approximate ? 'APPROXIMATE' : 'EXACT'
+    accuracy
   };
+
+  geocodeCache.set(cacheKey, {
+    point: result,
+    savedAt: Date.now()
+  });
+
+  return result;
 }
 
 /* SMART DISPATCH ENGINE */
@@ -439,7 +481,10 @@ async function smartDispatch(job) {
     throw Error('Matrix supports up to 30 technicians');
   }
 
-  const destination = await dispatchGeocode(job.address);
+  const destination = await dispatchGeocode(
+    job.address,
+    false
+  );
 
   const technicians = [];
   const skipped = [];
@@ -454,8 +499,13 @@ async function smartDispatch(job) {
     }
 
     try {
+      const allowArea =
+        locationInfo.source === 'BASE_LOCATION' ||
+        locationInfo.source === 'MORNING_CHECK_IN';
+
       const point = await dispatchGeocode(
-        locationInfo.address
+        locationInfo.address,
+        allowArea
       );
 
       technicians.push({
@@ -475,7 +525,11 @@ async function smartDispatch(job) {
   }
 
   if (!technicians.length) {
-    throw Error('No confirmed technician locations');
+    return {
+      results: [],
+      skipped,
+      destination
+    };
   }
 
   const matrix = await dispatchApi('/api/matrix', {
@@ -489,7 +543,10 @@ async function smartDispatch(job) {
   const results = (matrix.results || [])
     .filter(r =>
       Number.isFinite(r.eta_minutes) &&
-      Number.isFinite(r.miles)
+      Number.isFinite(r.miles) &&
+      r.eta_minutes >= 0 &&
+      r.miles >= 0 &&
+      locationDetails.has(r.id)
     )
     .map(r => {
       const t = techs.find(x => x.id === r.id);
@@ -637,15 +694,28 @@ function createSmartDispatchPanel(job, technicianSelect) {
         ' | ' + destination.accuracy
       );
 
-      destinationLabel.style.color =
-        destination.accuracy === 'EXACT'
-          ? '#22c55e'
-          : '#f59e0b';
+      destinationLabel.style.color = '#22c55e';
 
       output.append(destinationLabel);
 
       if (!results.length) {
-        output.append(el('p', 'No available routes'));
+        const warning = el(
+          'p',
+          'No verified technician routes available'
+        );
+
+        warning.style.color = '#f59e0b';
+        output.append(warning);
+      }
+
+      if (skipped.length) {
+        const warning = el(
+          'p',
+          'Some technicians were excluded. Ranking is incomplete.'
+        );
+
+        warning.style.color = '#f59e0b';
+        output.append(warning);
       }
 
       results.forEach((r, i) => {
@@ -659,14 +729,23 @@ function createSmartDispatchPanel(job, technicianSelect) {
           card.style.borderColor = '#22c55e';
         }
 
+        const approximate =
+          r.location?.accuracy !== 'EXACT';
+
+        const prefix = approximate ? '~' : '';
+
         card.append(
           el('h3',
-            (i === 0 ? 'Recommended: ' : '') + r.name
+            (i === 0
+              ? 'Best calculated candidate: '
+              : '') + r.name
           ),
-          el('p', 'Distance: ' +
+          el('p',
+            'Distance: ' + prefix +
             r.miles.toFixed(2) + ' miles'
           ),
-          el('p', 'Driving ETA: ' +
+          el('p',
+            'Driving ETA: ' + prefix +
             r.eta_minutes + ' min'
           ),
           el('p', 'Active jobs: ' + r.workload),
@@ -710,13 +789,10 @@ function createSmartDispatchPanel(job, technicianSelect) {
             );
           }
 
-          if (
-            location.accuracy !== 'EXACT' ||
-            destination.accuracy !== 'EXACT'
-          ) {
+          if (approximate) {
             const warning = el(
               'p',
-              'Warning: approximate route location'
+              'Approximate starting area — distance and ETA are estimates'
             );
 
             warning.style.color = '#f59e0b';
@@ -729,6 +805,14 @@ function createSmartDispatchPanel(job, technicianSelect) {
         );
 
         card.append(button('Select technician', () => {
+          if (
+            !eligibleTechnicians(job).some(
+              t => t.id === r.id
+            )
+          ) {
+            throw Error('Technician is no longer eligible');
+          }
+
           technicianSelect.value = r.id;
 
           if (technicianSelect.value !== r.id) {
@@ -751,7 +835,21 @@ function createSmartDispatchPanel(job, technicianSelect) {
       });
 
     } catch (e) {
-      output.replaceChildren(el('p', e.message));
+      const warning = el('div');
+
+      warning.style.cssText =
+        'margin-top:12px;padding:14px;' +
+        'border:1px solid #f59e0b;' +
+        'border-radius:8px;color:#fbbf24;';
+
+      warning.append(
+        el('h3', 'Smart Dispatch could not calculate'),
+        el('p', e.message),
+        el('p', 'Requested address: ' + job.address)
+      );
+
+      output.replaceChildren(warning);
+
     } finally {
       btn.disabled = false;
     }
@@ -1280,8 +1378,6 @@ function jerseyStatus(t, r) {
   ];
 }
 
-/* AUTOMATIC TECHNICIAN SORTING */
-
 function technicianSortPriority(t) {
   if (!t) return 3;
 
@@ -1289,36 +1385,29 @@ function technicianSortPriority(t) {
     x => x.technician_id === t.id
   );
 
-  if (!isTechnicianWorking(t, r)) {
-    return 2;
-  }
-
-  if (workload(t.id) > 0) {
-    return 1;
-  }
+  if (!isTechnicianWorking(t, r)) return 2;
+  if (workload(t.id) > 0) return 1;
 
   return 0;
 }
 
 function getSortedGroupTechnicians(group) {
-  return group.names
-    .map((name, index) => {
-      const technician = techs.find(t =>
-        String(t.name).trim().toLowerCase() ===
-        name.toLowerCase()
-      );
-
-      return {
-        name,
-        technician,
-        originalIndex: index,
-        priority: technicianSortPriority(technician)
-      };
-    })
-    .sort((a, b) =>
-      a.priority - b.priority ||
-      a.originalIndex - b.originalIndex
+  return group.names.map((name, index) => {
+    const technician = techs.find(t =>
+      String(t.name).trim().toLowerCase() ===
+      name.toLowerCase()
     );
+
+    return {
+      name,
+      technician,
+      originalIndex: index,
+      priority: technicianSortPriority(technician)
+    };
+  }).sort((a, b) =>
+    a.priority - b.priority ||
+    a.originalIndex - b.originalIndex
+  );
 }
 
 function meta(text) {
@@ -1393,9 +1482,7 @@ function jerseyCardHeader(t, type, name) {
     jerseyStatus(t, r);
 
   const status = el('span', '● ' + statusText);
-
-  status.className =
-    'tech-status ' + statusClass;
+  status.className = 'tech-status ' + statusClass;
 
   header.append(title, status);
   card.append(header);
@@ -1405,7 +1492,7 @@ function jerseyCardHeader(t, type, name) {
   return card;
 }
 
-/* AUTOMATICALLY SORTED JERSEY BOARD */
+/* JERSEY BOARD */
 
 function jerseyGroupBoard(container, createCard) {
   const board = el('div');
@@ -1557,7 +1644,7 @@ function jerseyGroupBoard(container, createCard) {
   container.append(board);
 }
 
-/* QUICK STATUS MANAGEMENT */
+/* QUICK STATUS */
 
 function createQuickStatus(t, r) {
   const label = el('label', 'Work status');
@@ -1749,7 +1836,6 @@ function jerseyRosterCard(t, type, name) {
       );
 
       await load();
-
       msg(t.name + ' — check-in saved');
     })
   );
@@ -1759,7 +1845,7 @@ function jerseyRosterCard(t, type, name) {
   return card;
 }
 
-/* TECHNICIAN SETTINGS CARDS */
+/* TECHNICIAN SETTINGS */
 
 function jerseySettingsCard(t, type, name) {
   const card = jerseyCardHeader(
@@ -1926,6 +2012,8 @@ $('logout').onclick = run(async () => {
   companies = [];
   roster = [];
   loadedDate = '';
+
+  geocodeCache.clear();
 
   $('content').replaceChildren();
 
