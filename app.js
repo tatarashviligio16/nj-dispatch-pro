@@ -1,9 +1,12 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const db = createClient(
-  'https://svrlzdfzrymtnsgkldod.supabase.co',
-  'sb_publishable_cYo-qNLSrduSYsHrXNGKew_LtEf9N5S'
-);
+import {
+  day as date, activeStatuses as active, terminalStatuses, jobKind, dispatchRule,
+  blocksDispatch, isUrgent, qualified, technicianAvailable, rankRoutes,
+  confirmationDue, duplicateCandidates, reportForDay
+} from './dispatch-rules.js';
+
+let db;
 
 const $ = id => document.getElementById(id);
 
@@ -17,11 +20,6 @@ const companyName = name =>
   /^(?:Yogev\s+)?24\/7\s+Locksmiths?$/i.test(String(name).trim())
     ? 'Yogev 24/7 Locksmith'
     : String(name).trim();
-
-const active = [
-  'ASSIGNED', 'ACCEPTED', 'ON_THE_WAY',
-  'ON_SITE', 'IN_PROGRESS'
-];
 
 const statuses = [
   'NEW', ...active, 'POSTPONED', 'SCHEDULED',
@@ -56,14 +54,6 @@ const groups = [
     ]
   }
 ];
-
-const date = (value = new Date()) =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(value);
 
 function updateClock() {
   $('clock').textContent =
@@ -101,7 +91,14 @@ const run = fn => async (...args) => {
 const button = (text, fn) => {
   const b = el('button', text);
   b.type = 'button';
-  b.onclick = run(fn);
+  b.onclick = run(async (...args) => {
+    b.disabled = true;
+    try {
+      await fn(...args);
+    } finally {
+      b.disabled = false;
+    }
+  });
   return b;
 };
 
@@ -127,14 +124,33 @@ const field = (parent, label, value = '') => {
   return i;
 };
 
+async function updateJob(job, values) {
+  const rows = check(await db.from('jobs')
+    .update(values).eq('id', job.id).eq('dispatch_revision', job.dispatch_revision)
+    .select('id'));
+  if (!rows.length) {
+    await load();
+    throw Error('Job changed. Review the current record and try again.');
+  }
+}
+
+async function loadJobs() {
+  const records = [];
+  for (let offset = 0; ; offset += 500) {
+    const page = check(await db.from('jobs').select('*')
+      .order('created_at', { ascending: false }).order('id').range(offset, offset + 499));
+    records.push(...page);
+    if (page.length < 500) return records;
+  }
+}
+
 async function load() {
   const today = date();
 
   [techs, jobs, companies, roster] =
     await Promise.all([
       db.from('technicians').select('*').order('name'),
-      db.from('jobs').select('*')
-        .order('created_at', { ascending: false }),
+      loadJobs().then(data => ({ data })),
       db.from('companies').select('*'),
       db.from('daily_roster').select('*')
         .eq('work_date', today)
@@ -158,11 +174,6 @@ const norm = s => (s || '')
     })[x]
   )
   .replace(/[^a-z0-9]/g, '');
-
-const phone = s => (s || '')
-  .replace(/\D/g, '')
-  .replace(/^1(?=\d{10,})/, '')
-  .slice(0, 10);
 
 /* JOB PARSER */
 
@@ -231,25 +242,6 @@ function parse(raw) {
   };
 }
 
-function matches(j) {
-  return jobs.filter(x => {
-    const a = norm(j.address);
-    const b = norm(x.address);
-
-    return (
-      (a && a === b) ||
-      (
-        phone(j.customer_phone) &&
-        phone(j.customer_phone) === phone(x.customer_phone)
-      ) ||
-      (
-        norm(j.customer_name) &&
-        norm(j.customer_name) === norm(x.customer_name)
-      )
-    );
-  });
-}
-
 function workload(id, excludeJobId = null) {
   return jobs.filter(j =>
     j.id !== excludeJobId &&
@@ -259,20 +251,10 @@ function workload(id, excludeJobId = null) {
 }
 
 function eligibleTechnicians(job) {
+  if (blocksDispatch(job)) return [];
   return techs.filter(t =>
-    t.active &&
-    loadedDate === date() &&
-    roster.some(r =>
-      r.technician_id === t.id &&
-      r.status === 'WORKING'
-    ) &&
-    (t.skills || []).some(s =>
-      norm(s) === norm(job.job_type)
-    )
-  ).sort((a, b) =>
-    workload(a.id, job.id) -
-    workload(b.id, job.id)
-  );
+    qualified(t, job) && technicianAvailable(t, roster.find(r => r.technician_id === t.id))
+  ).sort((a, b) => workload(a.id, job.id) - workload(b.id, job.id));
 }
 
 /* TECHNICIAN LOCATION */
@@ -295,6 +277,11 @@ function getTechnicianLocation(technician, currentJob = {}) {
     Date.parse(a.completed_at)
   );
 
+  if (r?.work_date === date() && r.current_location?.trim() && Date.parse(r.location_updated_at) >=
+      (Date.parse(completedJobs[0]?.completed_at) || 0)) {
+    return { address: r.current_location, source: 'CONFIRMED_LOCATION', completed_at: r.location_updated_at };
+  }
+
   if (completedJobs.length) {
     return {
       address: completedJobs[0].address,
@@ -304,7 +291,7 @@ function getTechnicianLocation(technician, currentJob = {}) {
     };
   }
 
-  if (r?.start_location?.trim()) {
+  if (r?.work_date === date() && r.start_location?.trim()) {
     return {
       address: r.start_location,
       source: 'MORNING_CHECK_IN'
@@ -318,6 +305,7 @@ function getTechnicianLocation(technician, currentJob = {}) {
 }
 
 const sourceLabels = {
+  CONFIRMED_LOCATION: 'Confirmed current location',
   LAST_COMPLETED_JOB: 'Last completed job',
   MORNING_CHECK_IN: 'Morning check-in',
   BASE_LOCATION: 'Base location'
@@ -376,10 +364,9 @@ async function dispatchGeocode(
     return cached.point;
   }
 
-  const data = await dispatchApi(
-    '/api/geocode?address=' +
-    encodeURIComponent(address)
-  );
+  const data = await dispatchApi('/api/geocode', {
+    method: 'POST', body: JSON.stringify({ address })
+  });
 
   const choices = (data.results || []).filter(p =>
     Number.isFinite(p.longitude) &&
@@ -501,7 +488,8 @@ async function smartDispatch(job) {
     try {
       const allowArea =
         locationInfo.source === 'BASE_LOCATION' ||
-        locationInfo.source === 'MORNING_CHECK_IN';
+        locationInfo.source === 'MORNING_CHECK_IN' ||
+        locationInfo.source === 'CONFIRMED_LOCATION';
 
       const point = await dispatchGeocode(
         locationInfo.address,
@@ -540,7 +528,7 @@ async function smartDispatch(job) {
     })
   });
 
-  const results = (matrix.results || [])
+  const routes = (matrix.results || [])
     .filter(r =>
       Number.isFinite(r.eta_minutes) &&
       Number.isFinite(r.miles) &&
@@ -550,17 +538,22 @@ async function smartDispatch(job) {
     )
     .map(r => {
       const t = techs.find(x => x.id === r.id);
-      const count = workload(r.id, job.id);
+      const queue = jobs.filter(j => j.id !== job.id && j.technician_id === r.id &&
+        active.includes(j.status) && (!isUrgent(job) || isUrgent(j) ||
+          ['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS'].includes(j.status)));
+      const wait = queue.reduce((minutes, queued) => minutes +
+        (queued.remaining_minutes ?? 15), 0);
 
       return {
         ...r,
         name: t?.name || 'Unknown',
-        workload: count,
-        score: r.eta_minutes + count * 15,
+        workload: queue.length,
+        wait,
+        estimatedWorkload: queue.some(queued => queued.remaining_minutes == null),
         location: locationDetails.get(r.id)
       };
-    })
-    .sort((a, b) => a.score - b.score);
+    });
+  const results = rankRoutes(routes, job);
 
   technicians.forEach(t => {
     if (!results.some(r => r.id === t.id)) {
@@ -625,7 +618,7 @@ function createWhatsAppButton(job) {
       c => c.id === job.company_id
     );
 
-    const text = job.raw_message || [
+    const text = [
       'Company: ' +
         (company ? companyName(company.name) : ''),
       'Job ID: ' + job.external_job_id,
@@ -749,7 +742,10 @@ function createSmartDispatchPanel(job, technicianSelect) {
             r.eta_minutes + ' min'
           ),
           el('p', 'Active jobs: ' + r.workload),
-          el('p', 'Priority score: ' + r.score)
+          el('p', 'Workload delay: ' + r.wait + ' min' +
+            (r.estimatedWorkload ? ' (includes estimates)' : '')),
+          el('p', 'Estimated arrival: ' + r.eta + ' min' +
+            (r.eta > 45 ? ' · exceeds 45-minute target' : ''))
         );
 
         const location = r.location;
@@ -863,11 +859,13 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
 function renderNewJob(container) {
   const s = el('section');
+  s.className = 'intake-panel';
   s.append(el('h2', 'New job'));
 
   const raw = el('textarea');
   raw.rows = 6;
   raw.placeholder = 'Paste company message';
+  raw.setAttribute('aria-label', 'Company message');
 
   s.append(raw, button('Parse & review', () => {
     const p = parse(raw.value);
@@ -905,8 +903,8 @@ function renderNewJob(container) {
     companyLabel.append(co);
     f.prepend(companyLabel);
 
-    field(f, 'Price (review only)', p.price).readOnly = true;
-    field(f, 'Notes (review only)', p.notes).readOnly = true;
+    fields.quoted_price = field(f, 'Quoted price', p.price);
+    fields.dispatch_notes = field(f, 'Notes', p.notes);
 
     const missing = [
       !co.value && 'Company',
@@ -944,6 +942,10 @@ function renderNewJob(container) {
 
       j.company_id = co.value;
       j.raw_message = raw.value;
+      const exact = jobs.find(x => x.company_id === j.company_id &&
+        x.external_job_id.trim().toLowerCase() === j.external_job_id.toLowerCase());
+      if (exact) throw Error('This originating company job ID already exists.');
+      if (dispatchRule(j)?.code === 'HOLD') j.status = 'ON_HOLD';
       j.duplicate_review = 'PENDING';
 
       check(await db.from('jobs').insert(j));
@@ -960,22 +962,107 @@ function renderNewJob(container) {
 
 /* JOB CARDS */
 
+async function setJobStatus(job, status, reason = '', schedule = '') {
+  if ((active.includes(status) || status === 'COMPLETED') &&
+      (!active.includes(job.status) || !job.technician_id ||
+       job.duplicate_review !== 'CLEAR' || blocksDispatch(job))) {
+    throw Error('Resolve dispatch checks and assign a technician first.');
+  }
+  if (job.status === 'ASSIGNED' && ['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS', 'COMPLETED'].includes(status)) {
+    throw Error('Record K before advancing the job.');
+  }
+  if (status === 'CANCELLED' && !reason) throw Error('Enter a cancellation reason.');
+  if (status === 'SCHEDULED' && (!/T.*(?:Z|[+-]\d\d:\d\d)$/.test(schedule) ||
+      !Number.isFinite(Date.parse(schedule)))) throw Error('Enter a scheduled time with a UTC offset.');
+  const values = {
+    status,
+    completed_at: status === 'COMPLETED' ? new Date().toISOString() : null
+  };
+  if (status === 'NEW' && job.technician_id) values.technician_id = null;
+  if (status === 'NO_ANSWER' && job.status !== status) values.company_notified_at = null;
+  if (status === 'CANCELLED') values.cancellation_reason = reason;
+  if (status === 'SCHEDULED') values.scheduled_at = new Date(schedule).toISOString();
+  await updateJob(job, values);
+  await load();
+  msg('Status updated');
+}
+
+function addJobDetails(card, job, rule) {
+  const details = el('details');
+  details.append(el('summary', 'Job details and dispatch checks'));
+  const vehicle = field(details, 'Vehicle year, make and model', job.car_model || '');
+  const notes = field(details, 'Dispatch notes', job.dispatch_notes || '');
+  const remaining = field(details, 'Estimated remaining minutes', job.remaining_minutes ?? '');
+  remaining.type = 'number';
+  remaining.min = '0';
+  remaining.max = '720';
+  const area = select([['', 'From address'], ['NEWARK', 'Newark'], ['NEWARK_NORTH', 'Newark north'],
+    ['SOUTH', 'South Jersey'], ['OTHER', 'Other']], job.dispatch_area || '');
+  const areaLabel = el('label', 'Routing area ');
+  areaLabel.append(area);
+  details.append(areaLabel);
+  details.append(button('Save job details', async () => {
+    const model = vehicle.value.trim();
+    const minutes = remaining.value === '' ? null : Number(remaining.value);
+    if (minutes !== null && (!Number.isInteger(minutes) || minutes < 0 || minutes > 720)) {
+      throw Error('Enter remaining minutes between 0 and 720.');
+    }
+    await updateJob(job, {
+      car_model: model, dispatch_notes: notes.value.trim(), remaining_minutes: minutes,
+      dispatch_area: area.value || null,
+      office_approved: model === (job.car_model || '') && job.office_approved
+    });
+    await load();
+  }));
+  if (rule?.code === 'ASK_OFFICE' && !job.office_approved) {
+    details.append(button('Record Office approval', async () => {
+      await updateJob(job, { office_approved: true });
+      await load();
+    }));
+  }
+  if (rule?.code === 'HOLD') {
+    details.append(button('Record ownership verified', async () => {
+      await updateJob(job, { ownership_verified: true });
+      await load();
+    }));
+  }
+  card.append(details);
+}
+
 function renderJob(container, j) {
   const a = el('article');
+  a.className = 'job-card';
+  const header = el('header');
+  const title = el('div');
+  title.append(el('h2', j.external_job_id + ' · ' + j.job_type), el('p', j.address));
+  const state = el('p', j.status + ' · ' +
+    (techs.find(t => t.id === j.technician_id)?.name || 'Unassigned'));
+  state.className = 'job-state';
+  header.append(title, state);
+  a.append(header);
 
-  a.append(
-    el('h2', j.external_job_id + ' · ' + j.job_type),
-    el('p', j.address),
-    el('p',
-      j.status + ' · ' +
-      (
-        techs.find(t => t.id === j.technician_id)?.name ||
-        'Unassigned'
-      )
-    )
-  );
-
-  const m = matches(j).filter(x => x.id !== j.id);
+  const closed = terminalStatuses.includes(j.status);
+  const rule = dispatchRule(j);
+  const eligible = eligibleTechnicians(j);
+  if (isUrgent(j) && !closed) {
+    a.classList.add('urgent-job');
+    const urgent = el('span', 'Urgent lockout');
+    urgent.className = 'urgency';
+    a.append(urgent);
+  }
+  if (rule) {
+    const approved = rule.code === 'ASK_OFFICE' && j.office_approved;
+    const notice = el('p', rule.code.replaceAll('_', ' ') + ' · ' + rule.reason + (approved ? ' · approved' : ''));
+    notice.className = approved ? 'rule-approved' :
+      rule.code === 'DEALER_ONLY' ? 'rule-dealer' : 'rule-office';
+    a.append(notice);
+  }
+  if (!closed && jobKind(j.job_type) === 'REKEY') {
+    a.append(el('p', eligible.length ? 'Rekey · Amir, Ben or Osher' :
+      'ASK OFFICE · Amir, Ben and Osher are unavailable. Keep job open.'));
+  }
+  if (!closed) addJobDetails(a, j, rule);
+  const m = duplicateCandidates(j, jobs);
 
   if (m.length) {
     a.append(
@@ -988,21 +1075,19 @@ function renderJob(container, j) {
     );
   }
 
-  if (j.duplicate_review === 'PENDING') {
+  if (!closed && j.duplicate_review !== 'CLEAR') {
     a.append(button('Reviewed — not duplicate', async () => {
       if (!confirm('Confirm this is a distinct job?')) {
         return;
       }
 
-      check(await db.from('jobs')
-        .update({ duplicate_review: 'CLEAR' })
-        .eq('id', j.id));
+      await updateJob(j, { duplicate_review: 'CLEAR' });
 
       await load();
     }));
   }
 
-  if (m.length && !active.includes(j.status)) {
+  if (!closed && m.length && !active.includes(j.status)) {
     const dup = select(
       m.map(x => [x.id, x.external_job_id]),
       m[0].id
@@ -1011,19 +1096,17 @@ function renderJob(container, j) {
     a.append(
       dup,
       button('Mark duplicate', async () => {
-        check(await db.from('jobs').update({
+        await updateJob(j, {
           status: 'DUPLICATE',
           duplicate_review: 'DUPLICATE',
           duplicate_of: dup.value,
           completed_at: null
-        }).eq('id', j.id));
+        });
 
         await load();
       })
     );
   }
-
-  const eligible = eligibleTechnicians(j);
 
   const ts = select(
     [
@@ -1036,6 +1119,7 @@ function renderJob(container, j) {
     j.technician_id || ''
   );
 
+  ts.setAttribute('aria-label', 'Eligible technician');
   const assignButton = button('Assign', async () => {
     if (
       !ts.value ||
@@ -1057,67 +1141,78 @@ function renderJob(container, j) {
       return;
     }
 
-    check(await db.from('jobs').update({
-      technician_id: ts.value,
-      status: 'ASSIGNED',
-      assigned_at: new Date().toISOString(),
-      completed_at: null
-    }).eq('id', j.id));
+    if (['SCHEDULED', 'POSTPONED', 'ON_HOLD', 'NO_ANSWER'].includes(j.status)) {
+      throw Error('Return job to NEW before assigning.');
+    }
+    if (active.includes(j.status)) throw Error('Return job to NEW before reassigning.');
+    await updateJob(j, {
+      technician_id: ts.value, status: 'ASSIGNED',
+      assigned_at: new Date().toISOString(), completed_at: null
+    });
 
     await load();
     msg('Technician assigned successfully');
   });
 
-  const closed = [
-    'COMPLETED',
-    'CANCELLED',
-    'DUPLICATE'
-  ].includes(j.status);
-
-  assignButton.disabled = closed;
-  ts.disabled = closed;
-
-  a.append(ts, assignButton);
-
-  const st = select(
-    statuses.map(x => [x, x]),
-    j.status
-  );
-
-  a.append(
-    st,
-    button('Update status', async () => {
-      if (
-        (active.includes(st.value) ||
-          st.value === 'COMPLETED') &&
-        !j.technician_id
-      ) {
-        throw Error('Assign technician first');
-      }
-
-      if (
-        (active.includes(st.value) ||
-          st.value === 'COMPLETED') &&
-        j.duplicate_review !== 'CLEAR'
-      ) {
-        throw Error('Review duplicates first');
-      }
-
-      check(await db.from('jobs').update({
-        status: st.value,
-        completed_at: st.value === 'COMPLETED'
-          ? (j.completed_at || new Date().toISOString())
-          : null
-      }).eq('id', j.id));
-
-      await load();
-      msg('Status updated successfully');
-    }),
-    createWhatsAppButton(j)
-  );
-
   if (!closed) {
-    a.append(createSmartDispatchPanel(j, ts));
+    assignButton.disabled = !eligible.length;
+    ts.disabled = !eligible.length;
+    const assignment = el('div');
+    assignment.className = 'job-controls';
+    assignment.append(ts, assignButton);
+    a.append(assignment);
+    const availableStatuses = statuses.filter(status => status !== 'DUPLICATE' &&
+      (status !== 'ASSIGNED' || j.status === 'ASSIGNED') &&
+      ((!active.includes(status) && status !== 'COMPLETED') || active.includes(j.status)));
+    const st = select(availableStatuses.map(status =>
+      [status, status === 'NO_ANSWER' ? 'Waiting for customer (NA)' : status]), j.status);
+    st.setAttribute('aria-label', 'Job status');
+    if (j.status === 'SCHEDULED' && j.scheduled_at) {
+      const reminder = el('p', 'Scheduled for ' + new Date(j.scheduled_at).toLocaleString('en-US', {
+        timeZone: 'America/New_York'
+      }) + ' ET');
+      reminder.dataset.scheduled = j.scheduled_at;
+      a.append(reminder);
+    }
+    const statusControls = el('div');
+    statusControls.className = 'job-controls';
+    statusControls.append(st);
+    const reason = field(statusControls, 'Cancellation reason', j.cancellation_reason || '');
+    const schedule = field(statusControls, 'Scheduled time with UTC offset', j.scheduled_at || '');
+    schedule.placeholder = '2026-12-15T09:00:00-05:00';
+    const showStatusFields = () => {
+      reason.parentElement.hidden = st.value !== 'CANCELLED';
+      schedule.parentElement.hidden = st.value !== 'SCHEDULED';
+    };
+    st.onchange = showStatusFields;
+    showStatusFields();
+    statusControls.append(button('Update status', async () => {
+      await setJobStatus(j, st.value, reason.value.trim(), schedule.value.trim());
+    }), createWhatsAppButton(j));
+    a.append(statusControls);
+    if (j.status === 'ASSIGNED') {
+      a.append(button('Record K · accepted', () => setJobStatus(j, 'ACCEPTED')));
+      const reminder = el('p', 'K overdue · follow up with technician via WhatsApp');
+      reminder.dataset.confirmation = j.id;
+      reminder.hidden = !confirmationDue(j);
+      a.append(reminder);
+      const contact = techs.find(t => t.id === j.technician_id)?.whatsapp_phone;
+      if (contact) {
+        const link = el('a', 'Open technician WhatsApp');
+        link.href = 'https://wa.me/' + encodeURIComponent(contact);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        a.append(link);
+      }
+    }
+    if (j.status === 'NO_ANSWER') {
+      a.append(el('p', j.company_notified_at ? 'Company notified' : 'Notify originating company · technician released'));
+      if (!j.company_notified_at) a.append(button('Mark company notified', async () => {
+        await updateJob(j, { company_notified_at: new Date().toISOString() });
+        await load();
+      }));
+    }
+    if (eligible.length) a.append(createSmartDispatchPanel(j, ts));
   }
 
   container.append(a);
@@ -1345,12 +1440,7 @@ document.head.append(jerseyStyles);
 /* TECHNICIAN STATUS */
 
 function isTechnicianWorking(t, r) {
-  return Boolean(
-    t &&
-    t.active &&
-    loadedDate === date() &&
-    r?.status === 'WORKING'
-  );
+  return !!t && technicianAvailable(t, r);
 }
 
 function jerseyStatus(t, r) {
@@ -1366,6 +1456,9 @@ function jerseyStatus(t, r) {
     loadedDate === date() ? r : null
   );
 
+  if (status === 'WORKING' && !technicianAvailable(t, r)) {
+    return ['STARTING LATER', 'status-off'];
+  }
   if (status === 'WORKING') {
     return workload(t.id) > 0
       ? ['BUSY', 'status-busy']
@@ -1683,6 +1776,7 @@ function createQuickStatus(t, r) {
           technician_id: t.id,
           work_date: loadedDate,
           status: newStatus,
+          call_again_at: null,
           start_location:
             r?.start_location || t.base_location || '',
           start_time: r?.start_time || null
@@ -1794,6 +1888,24 @@ function jerseyRosterCard(t, type, name) {
     card.append(jobDetails);
   }
 
+  if (r?.status === 'SLEEPING' && t.active) {
+    const reminder = el('p', r.wake_called_at ? 'Wake-up call made' : 'Wake-up call pending');
+    if (r.call_again_at) {
+      reminder.dataset.callAgain = r.call_again_at;
+      reminder.textContent = 'Call again at ' + new Date(r.call_again_at).toLocaleTimeString('en-US', {
+        timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit'
+      }) + ' ET';
+    }
+    card.append(reminder, button('Record wake-up call', async () => {
+      const called = new Date();
+      check(await db.from('daily_roster').update({
+        wake_called_at: called.toISOString(),
+        call_again_at: new Date(called.getTime() + 10 * 60_000).toISOString()
+      }).eq('technician_id', t.id).eq('work_date', r.work_date).eq('status', 'SLEEPING'));
+      await load();
+    }));
+  }
+
   const details = el('details');
 
   details.append(
@@ -1816,6 +1928,7 @@ function jerseyRosterCard(t, type, name) {
 
   start.type = 'time';
 
+  const current = field(details, 'Confirmed current location', r?.current_location || '');
   details.append(
     button('Save check-in', async () => {
       if (loadedDate !== date()) {
@@ -1829,6 +1942,9 @@ function jerseyRosterCard(t, type, name) {
           work_date: loadedDate,
           status: normalizedRosterStatus(r),
           start_location: loc.value.trim(),
+          current_location: current.value.trim() || null,
+          location_updated_at: current.value.trim() && current.value.trim() !== r?.current_location
+            ? new Date().toISOString() : r?.location_updated_at || null,
           start_time: start.value || null
         }, {
           onConflict: 'technician_id,work_date'
@@ -1881,14 +1997,25 @@ function jerseySettingsCard(t, type, name) {
     t.base_location || ''
   );
 
+  const contact = field(details, 'WhatsApp number with country code', t.whatsapp_phone || '');
+  contact.type = 'tel';
+  const enabled = select([['yes', 'Active'], ['no', 'Inactive']], t.active ? 'yes' : 'no');
+  const enabledLabel = el('label', 'Dispatch access ');
+  enabledLabel.append(enabled);
+  details.append(enabledLabel);
+
   details.append(
     button('Save technician', async () => {
+      const number = contact.value.replace(/[\s()+.-]/g, '');
+      if (number && !/^[1-9]\d{7,14}$/.test(number)) throw Error('Enter a valid international phone number.');
       check(
         await db.from('technicians').update({
           skills: sk.value.split(',')
             .map(x => x.trim())
             .filter(Boolean),
-          base_location: base.value.trim()
+          base_location: base.value.trim(),
+          whatsapp_phone: number || null,
+          active: enabled.value === 'yes'
         }).eq('id', t.id)
       );
 
@@ -1904,6 +2031,40 @@ function jerseySettingsCard(t, type, name) {
 }
 
 function renderRoster(container) {
+  const importPanel = el('details');
+  importPanel.append(el('summary', 'Import night schedule'),
+    el('p', 'Paste one line per technician as Name | HH:MM or OFF | optional start location. All times are Eastern.'));
+  const dateField = field(importPanel, 'Work date', date());
+  dateField.type = 'date';
+  const input = el('textarea');
+  const inputLabel = el('label', 'Schedule rows');
+  inputLabel.append(input);
+  importPanel.append(inputLabel, button('Import schedule', async () => {
+    const workDate = dateField.value;
+    if (!workDate || workDate < date()) throw Error('Select today or a future date.');
+    const rows = input.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!rows.length) throw Error('Paste at least one schedule row.');
+    const seen = new Set();
+    const entries = rows.map(line => {
+      const [name, time, location, extra] = line.split('|').map(value => value.trim());
+      const technician = techs.find(t => t.active && t.name.toLowerCase() === name.toLowerCase());
+      if (!technician || extra !== undefined || !/^(OFF|(?:[01]\d|2[0-3]):[0-5]\d)$/i.test(time || '') ||
+          seen.has(technician.id)) throw Error('Invalid or repeated roster row for ' + name);
+      seen.add(technician.id);
+      const off = time.toUpperCase() === 'OFF';
+      return { technician_id: technician.id, work_date: workDate, status: off ? 'DAY_OFF' : 'SLEEPING',
+        start_time: off ? null : time, start_location: location || '', call_again_at: null };
+    });
+    const existing = check(await db.from('daily_roster').select('technician_id,status')
+      .eq('work_date', workDate));
+    if (existing.some(r => seen.has(r.technician_id))) {
+      throw Error('Schedule already contains one or more technicians. Use individual check-in to edit today.');
+    }
+    check(await db.from('daily_roster').insert(entries));
+    await load();
+    msg('Imported ' + entries.length + ' technician schedules for ' + workDate);
+  }));
+  container.append(importPanel);
   jerseyGroupBoard(
     container,
     jerseyRosterCard
@@ -1911,6 +2072,23 @@ function renderRoster(container) {
 }
 
 function renderTechnicians(container) {
+  const create = el('details');
+  create.append(el('summary', 'Add technician'));
+  const name = field(create, 'Name');
+  const base = field(create, 'Base location');
+  const skills = field(create, 'Verified skills (comma-separated)');
+  create.append(button('Add technician', async () => {
+    const trimmed = name.value.trim();
+    if (!trimmed || techs.some(t => t.name.toLowerCase() === trimmed.toLowerCase())) {
+      throw Error('Enter a unique technician name.');
+    }
+    check(await db.from('technicians').insert({
+      name: trimmed, base_location: base.value.trim(), active: true,
+      skills: skills.value.split(',').map(value => value.trim()).filter(Boolean)
+    }));
+    await load();
+  }));
+  container.append(create);
   jerseyGroupBoard(
     container,
     jerseySettingsCard
@@ -1919,20 +2097,57 @@ function renderTechnicians(container) {
 
 /* REPORTS */
 
+let reportDate = '';
 function renderReports(container) {
-  for (const t of techs) {
-    const a = el('article');
-
-    a.append(
-      el('h2', t.name),
-      el('p',
-        'Active: ' + workload(t.id) +
-        ' | Completed today: ' + completedToday(t)
-      )
-    );
-
-    container.append(a);
+  const selected = reportDate || date();
+  const filter = field(container, 'Report day (Eastern)', selected);
+  filter.type = 'date';
+  filter.onchange = () => {
+    if (filter.value) { reportDate = filter.value; render(); }
+  };
+  const summary = reportForDay(jobs, selected);
+  const rows = [
+    ['Team', summary.received, summary.assigned, summary.completed,
+      summary.duplicates, summary.cancelledFromIntake],
+    ...techs.map(technician => {
+      const totals = reportForDay(jobs.filter(job => job.technician_id === technician.id), selected);
+      return [technician.name, totals.received, totals.assigned, totals.completed,
+        totals.duplicates, totals.cancelledFromIntake];
+    })
+  ];
+  const columns = ['Technician', 'Received', 'Assigned', 'Completed', 'Duplicates from intake', 'Cancelled from intake'];
+  const table = el('table');
+  const heading = table.createTHead().insertRow();
+  for (const column of columns) {
+    const header = el('th', column);
+    header.scope = 'col';
+    heading.append(header);
   }
+  const body = table.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    for (const value of row) tr.insertCell().textContent = value;
+  }
+  const tableFrame = el('div');
+  tableFrame.className = 'report-table';
+  tableFrame.tabIndex = 0;
+  tableFrame.setAttribute('role', 'region');
+  tableFrame.setAttribute('aria-label', 'Daily dispatch report');
+  tableFrame.append(table);
+  container.append(tableFrame, button('Download CSV', () => {
+    const safe = value => {
+      const text = String(value);
+      const escaped = /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
+      return '"' + escaped.replaceAll('"', '""') + '"';
+    };
+    const csv = [columns, ...rows].map(row => row.map(safe).join(',')).join('\r\n');
+    const href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = el('a');
+    link.href = href;
+    link.download = 'NJ-dispatch-' + selected + '.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }));
 }
 
 /* MAIN RENDER */
@@ -1945,9 +2160,16 @@ function render() {
   if (tab === 'jobs') {
     renderNewJob(c);
 
-    for (const j of jobs) {
-      renderJob(c, j);
-    }
+    const open = jobs.filter(job => !terminalStatuses.includes(job.status));
+    open.sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)));
+    for (const job of open) renderJob(c, job);
+    const history = el('details');
+    history.append(el('summary', 'Closed jobs'));
+    history.addEventListener('toggle', () => {
+      if (!history.open || history.children.length > 1) return;
+      for (const job of jobs.filter(job => terminalStatuses.includes(job.status))) renderJob(history, job);
+    });
+    c.append(history);
 
   } else if (tab === 'roster') {
     renderRoster(c);
@@ -1982,11 +2204,23 @@ async function boot() {
 
   if (error) throw Error(error.message);
 
+  if (data.session && !['dispatcher', 'admin'].includes(data.session.user.app_metadata?.dispatch_role)) {
+    await db.auth.signOut();
+    $('login').hidden = false;
+    $('app').hidden = true;
+    throw Error('This account does not have dispatch access.');
+  }
   $('login').hidden = !!data.session;
   $('app').hidden = !data.session;
 
   if (data.session) {
-    await load();
+    try {
+      await load();
+    } catch (error) {
+      $('app').hidden = true;
+      $('login').hidden = false;
+      throw error;
+    }
   }
 }
 
@@ -2020,6 +2254,27 @@ $('logout').onclick = run(async () => {
   await boot();
 });
 
-run(boot)();
+setInterval(() => {
+  if ($('app').hidden) return;
+  for (const reminder of document.querySelectorAll('[data-confirmation]')) {
+    const job = jobs.find(row => String(row.id) === reminder.dataset.confirmation);
+    reminder.hidden = !job || !confirmationDue(job);
+  }
+  for (const reminder of document.querySelectorAll('[data-scheduled]')) {
+    if (Date.parse(reminder.dataset.scheduled) <= Date.now()) reminder.textContent = 'Appointment due · review and dispatch';
+  }
+  for (const reminder of document.querySelectorAll('[data-call-again]')) {
+    if (Date.parse(reminder.dataset.callAgain) <= Date.now()) reminder.textContent = 'Wake-up call follow-up due';
+  }
+}, 15_000);
+
+run(async () => {
+  const response = await fetch('/api/config', { cache: 'no-store' });
+  if (!response.ok) throw Error('Dispatch environment is not configured.');
+  const { url, publishableKey } = await response.json();
+  db = createClient(url, publishableKey);
+  $('auth').querySelector('button[type=submit]').disabled = false;
+  await boot();
+})();
 
 /* END OF APP.JS */

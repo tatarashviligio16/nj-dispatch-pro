@@ -632,6 +632,129 @@ button:disabled {
   }
 }
 
+/* Dispatch actions and report layout */
+
+:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+.job-card {
+  border-inline-start: 3px solid #395478;
+  overflow-wrap: anywhere;
+}
+
+.urgent-job {
+  border-inline-start-color: var(--yellow);
+}
+
+.job-card > header,
+.job-controls {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.job-card header h2,
+.job-card header p {
+  margin-bottom: 6px;
+}
+
+.job-card header p {
+  color: #b8c6da;
+}
+
+.job-card .job-state,
+.urgency {
+  display: inline-block;
+  background: #1f3049;
+  padding: 5px 9px;
+  border-radius: 6px;
+  color: #dceaff;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.urgency {
+  background: #3d341b;
+  color: #fde68a;
+  margin-bottom: 8px;
+}
+
+.job-controls {
+  justify-content: flex-start;
+  align-items: end;
+  margin-top: 10px;
+}
+
+.job-controls > * {
+  max-width: 100%;
+}
+
+.job-controls label {
+  margin: 0;
+}
+
+.job-card a {
+  color: #93c5fd;
+  display: inline-block;
+  margin: 8px;
+}
+
+.intake-panel textarea {
+  min-height: 110px;
+}
+
+.report-table {
+  overflow-x: auto;
+  margin: 10px 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.report-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-table th,
+.report-table td {
+  padding: 10px 14px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+}
+
+.report-table th:first-child,
+.report-table td:first-child {
+  text-align: left;
+}
+
+.report-table thead,
+.report-table tbody tr:first-child {
+  background: #1f3049;
+}
+
+@media (max-width: 550px) {
+  .job-controls > label,
+  .job-controls > select {
+    width: 100%;
+  }
+
+  .job-controls button,
+  nav button {
+    min-height: 44px;
+  }
+
+  .workspace-header {
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+}
+
 </style>
 </head>
 
@@ -689,13 +812,15 @@ button:disabled {
         >
       </label>
 
-      <button type="submit">
+      <button type="submit" disabled>
         Sign in
       </button>
 
     </form>
 
   </section>
+
+  <p id="message" role="status" aria-live="polite"></p>
 
   <div id="app" hidden>
 
@@ -781,7 +906,6 @@ button:disabled {
 
   </div>
 
-  <p id="message" role="status"></p>
 
 </main>
 

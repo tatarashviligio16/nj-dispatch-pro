@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const mockClient = `
+const tables = {
+  jobs: [],
+  technicians: [{ id: 'ben', name: 'Ben', active: true, skills: ['Car Key Made', 'Car Lockout'],
+    base_location: '10 Main St, Newark NJ 07102', whatsapp_phone: '19735550100' }],
+  companies: [{ id: 'co', name: 'American Services' }],
+  daily_roster: []
+};
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York',
+  year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+tables.daily_roster.push({ technician_id: 'ben', work_date: today, status: 'WORKING' });
+window.fixture = tables;
+export function createClient() {
+  const session = { access_token: 'fake', user: { app_metadata: { dispatch_role: 'dispatcher' } } };
+  let signedIn = false;
+  return {
+    auth: {
+      getSession: async () => ({ data: { session: signedIn ? session : null } }),
+      signInWithPassword: async () => { signedIn = true; return { data: { session } }; },
+      signOut: async () => { signedIn = false; return { data: {} }; }
+    },
+    from(name) {
+      const records = tables[name];
+      const filters = [];
+      let write, selected = false;
+      const query = {
+        select() { selected = true; return query; }, order() { return query; }, range() { return query; },
+        eq(key, value) { filters.push(row => row[key] === value); return query; },
+        insert(data) {
+          write = () => records.push(...[data].flat().map(row => name === 'jobs' ?
+            { id: String(records.length + 1), created_at: new Date().toISOString(),
+              status: 'NEW', dispatch_revision: 0, ...row } : row));
+          return query;
+        },
+        update(values) {
+          write = rows => rows.forEach(row => {
+            Object.assign(row, values);
+            if (name === 'jobs') row.dispatch_revision++;
+          });
+          return query;
+        },
+        then(resolve) {
+          const rows = records.filter(row => filters.every(fn => fn(row)));
+          write?.(rows);
+          return resolve({ data: selected ? structuredClone(rows) : null });
+        }
+      };
+      return query;
+    }
+  };
+}
+`;
+
+const server = createServer(async (req, res) => {
+  const url = req.url;
+  if (url === '/api/config' || url === '/api/geocode' || url === '/api/matrix') {
+    const body = url === '/api/config'
+      ? { url: 'https://fixture.supabase.co', publishableKey: 'sb_publishable_fixture' }
+      : url === '/api/geocode'
+        ? { success: true, exact_match: true, automatic_match: true, results: [{ address: '920 Broad St, Newark NJ 07102',
+            longitude: -74.17, latitude: 40.73, accuracy: 'EXACT', requires_confirmation: false }] }
+        : { success: true, results: [{ id: 'ben', miles: 7, eta_minutes: 14 }] };
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    return;
+  }
+  if (url === '/mock-client.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(mockClient);
+    return;
+  }
+  const files = { '/': 'index.html', '/app.js': 'app.js', '/dispatch-rules.js': 'dispatch-rules.js' };
+  if (!(url in files)) { res.writeHead(404).end(); return; }
+  let body = await readFile(new URL('../' + files[url], import.meta.url), 'utf8');
+  body = body.replace('https://esm.sh/@supabase/supabase-js@2', '/mock-client.js');
+  res.writeHead(200, { 'Content-Type': url === '/' ? 'text/html' : 'text/javascript' }).end(body);
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
+  const page = await browser.newPage({ acceptDownloads: true });
+  page.setDefaultTimeout(9000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.getByLabel('Email').fill('dispatcher@example.com');
+  await page.getByLabel('Password').fill('fixture');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('heading', { name: 'New job' }).waitFor();
+  await page.getByPlaceholder('Paste company message').fill([
+    'Company: American Services', 'Job ID: TEST-2018', 'Address: 920 Broad St, Newark NJ 07102',
+    'Service: Car Key Made', 'Customer: Test Customer', 'Phone: 9735550100', 'Vehicle: 2018 Honda Civic'
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByRole('button', { name: 'Save new job' }).click();
+  const job = page.locator('article').filter({ hasText: 'TEST-2018' });
+  await job.getByText('ASK OFFICE', { exact: false }).waitFor();
+  assert.ok(await job.getByRole('button', { name: 'Assign', exact: true }).isDisabled());
+  await job.getByText('Job details and dispatch checks').click();
+  await job.getByRole('button', { name: 'Record Office approval' }).click();
+  await job.getByText(/approved/).waitFor();
+  await job.getByRole('button', { name: 'Reviewed — not duplicate' }).click();
+  await job.getByRole('button', { name: /smart dispatch/i }).click();
+  await job.getByText('Estimated arrival: 14 min').waitFor();
+  await job.getByRole('button', { name: 'Select technician' }).click();
+  await job.getByRole('button', { name: 'Assign', exact: true }).click();
+  await job.getByRole('button', { name: 'Record K · accepted' }).click();
+  await job.getByText('ACCEPTED · Ben').waitFor();
+  await job.getByLabel('Job status').selectOption('NO_ANSWER');
+  await job.getByRole('button', { name: 'Update status' }).click();
+  await job.getByText(/Notify originating company/).waitFor();
+  await job.getByRole('button', { name: 'Mark company notified' }).click();
+  await job.getByText('Company notified', { exact: true }).waitFor();
+
+  await page.locator('[data-tab="roster"]').click();
+  await page.getByText('Import night schedule').click();
+  await page.getByLabel('Work date').fill('2099-07-15');
+  await page.getByLabel('Schedule rows').fill('Ben | OFF');
+  await page.getByRole('button', { name: 'Import schedule' }).click();
+  await page.getByText('Imported 1 technician schedules for 2099-07-15').waitFor();
+
+  await page.locator('[data-tab="reports"]').click();
+  await page.getByRole('cell', { name: 'Team' }).waitFor();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download CSV' }).click();
+  const download = await downloadPromise;
+  assert.match(download.suggestedFilename(), /^NJ-dispatch-\d{4}-\d\d-\d\d\.csv$/);
+  const csv = await readFile(await download.path(), 'utf8');
+  assert.ok(csv.includes('"Team","1","1","0","0","0"'));
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.locator('[data-tab="jobs"]').click();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+  await page.locator('#logout').click();
+  await page.getByRole('button', { name: 'Sign in' }).waitFor();
+  assert.ok(await page.locator('#app').isHidden());
+  assert.deepEqual(errors, []);
+  console.log('Passed browser flow: login, intake, Office gate, Smart Dispatch, K, NA, roster import, CSV and logout.');
+} finally {
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
+}

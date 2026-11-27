@@ -1,0 +1,129 @@
+export const timeZone = 'America/New_York';
+export const day = (value = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+}).format(value);
+export const activeStatuses = ['ASSIGNED', 'ACCEPTED', 'ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS'];
+export const terminalStatuses = ['COMPLETED', 'CANCELLED', 'DUPLICATE'];
+export const rekeyTechnicians = ['amir', 'ben', 'osher'];
+export const greenTechnicians = ['ben', 'osher', 'liron', 'ofek', 'israel'];
+
+export function jobKind(service = '') {
+  const value = service.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  if (/garage/.test(value)) return 'GARAGE';
+  if (/commercial/.test(value)) return 'COMMERCIAL';
+  if (/rekey|re key/.test(value)) return 'REKEY';
+  if (/lock\s*out/.test(value)) {
+    if (/car|auto|vehicle/.test(value)) return 'CAR_LOCKOUT';
+    if (/house|home|residential|apartment/.test(value)) return 'HOUSE_LOCKOUT';
+  }
+  if (/lock change/.test(value) && /car|auto|vehicle/.test(value)) return 'CAR_LOCK_CHANGE';
+  if (/\b(?:car|auto|vehicle)\b.*\bkey|\bkey\b.*\bmade/.test(value)) return 'CAR_KEY';
+  return value.trim().replaceAll(' ', '_').toUpperCase();
+}
+
+export function dispatchRule(job) {
+  const kind = jobKind(job.job_type);
+  const vehicle = job.car_model || '';
+  const year = Number(vehicle.match(/\b(?:19|20)\d{2}\b/)?.[0]);
+  const office = reason => ({ code: 'ASK_OFFICE', reason });
+  if (kind === 'GARAGE') return { code: 'OFFICE_ONLY', reason: 'Send to Garage Jobs / Office' };
+  if (kind === 'COMMERCIAL') return office('Commercial jobs require Office approval');
+  if (String(job.external_job_id).toUpperCase() === 'QM36S' && !job.ownership_verified) {
+    return { code: 'HOLD', reason: 'Verify owner / proof of ownership' };
+  }
+  if (kind !== 'CAR_KEY') return null;
+  if (year && year <= 1995) return { code: 'DEALER_ONLY', reason: '1995 and older: refer to dealer' };
+  if (year >= 2018) return office('Car key for 2018 or newer');
+  if (!year || !/[a-z]{2}/i.test(vehicle.replace(/\b(?:unknown|none|n\/a)\b/gi, ''))) {
+    return { code: 'ASK_COMPANY', reason: 'Confirm vehicle year and make with the originating company' };
+  }
+  if (/\b(mercedes|opel|bentley|maybach|bmw|man|audi|porsche|fiat|volkswagen|vw|jaguar|smart|tesla|mini|land\s*rover|range\s*rover|subaru|volvo|rv)\b/i.test(vehicle)) {
+    return office(/\b(audi|porsche)\b/i.test(vehicle) ? 'Special vehicle: confirm routing with Office and consider Ben' : 'Special vehicle: confirm routing with Office');
+  }
+  if ((year <= 2007 && /\b(gm|gmc|chevrolet|chevy|buick|cadillac|pontiac|oldsmobile|saturn|hummer)\b/i.test(vehicle)) ||
+      (year >= 1999 && year <= 2004 && /\b(lexus|toyota)\b/i.test(vehicle)) ||
+      (year <= 2009 && /\bprius\b/i.test(vehicle))) return office('Confirm legacy vehicle key compatibility');
+  return null;
+}
+
+export function blocksDispatch(job) {
+  const rule = dispatchRule(job);
+  return !!rule && !(rule.code === 'ASK_OFFICE' && job.office_approved);
+}
+
+export function isUrgent(job) {
+  return ['CAR_LOCKOUT', 'HOUSE_LOCKOUT'].includes(jobKind(job.job_type));
+}
+
+export function qualified(technician, job) {
+  const kind = jobKind(job.job_type);
+  if (kind === 'REKEY') return rekeyTechnicians.includes(technician.name.trim().toLowerCase());
+  return !!kind && (technician.skills || []).some(skill => jobKind(skill) === kind);
+}
+
+export function technicianAvailable(technician, roster, now = new Date()) {
+  const localTime = new Intl.DateTimeFormat('en-GB', {
+    timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(now);
+  return technician.active && roster?.work_date === day(now) && roster.status === 'WORKING' &&
+    (!roster.start_time || roster.start_time.slice(0, 5) <= localTime);
+}
+
+export function rankRoutes(routes, job) {
+  const kind = jobKind(job.job_type);
+  const lockoutPriority = isUrgent(job) || kind === 'CAR_LOCK_CHANGE';
+  return routes.map(route => {
+    const eta = route.eta_minutes + route.wait;
+    const green = greenTechnicians.includes(route.name.toLowerCase());
+    const preferred = kind === 'CAR_KEY' ? green : !lockoutPriority || !green;
+    const area = job.dispatch_area || (/\bnewark\b/i.test(job.address || '') ? 'NEWARK' : '');
+    const regional = area === 'NEWARK' || area === 'NEWARK_NORTH'
+      ? (kind === 'CAR_KEY' ? 'ofek' : lockoutPriority ? 'amir' : '')
+      : area === 'SOUTH' ? (kind === 'CAR_KEY' ? 'liron' : lockoutPriority ? 'yuval' : '') : '';
+    const name = route.name.toLowerCase();
+    const regionalPreference = name === regional || (area === 'NEWARK_NORTH' && name === 'osher');
+    const score = eta + (preferred ? 0 : 10) - (regionalPreference ? 8 : 0);
+    return { ...route, eta, score };
+  }).sort((a, b) => Number(a.eta > 45) - Number(b.eta > 45) ||
+    a.score - b.score || a.eta - b.eta || a.name.localeCompare(b.name));
+}
+
+export function confirmationDue(job, now = Date.now()) {
+  return job.status === 'ASSIGNED' && Number.isFinite(Date.parse(job.assigned_at)) &&
+    now - Date.parse(job.assigned_at) >= 5 * 60_000;
+}
+
+export function duplicateCandidates(job, jobs) {
+  const clean = value => String(value ?? '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+  const address = value => clean(String(value ?? '').toLowerCase().replace(
+    /\b(street|avenue|drive|road|court|boulevard|place|lane)\b/g,
+    word => ({ street: 'st', avenue: 'ave', drive: 'dr', road: 'rd', court: 'ct', boulevard: 'blvd', place: 'pl', lane: 'ln' })[word]
+  ));
+  const phone = value => String(value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  const same = (field, normalize, other) => {
+    const key = normalize(job[field]);
+    return !!key && key === normalize(other[field]);
+  };
+  return jobs.filter(other => {
+    if (other.id === job.id || other.status === 'DUPLICATE') return false;
+    if (job.company_id === other.company_id && same('external_job_id', clean, other)) return true;
+    if (Math.abs(Date.parse(job.created_at || new Date()) - Date.parse(other.created_at)) > 48 * 3_600_000) return false;
+    if (jobKind(job.job_type) !== jobKind(other.job_type)) return false;
+    if (clean(job.apartment) && clean(other.apartment) && !same('apartment', clean, other)) return false;
+    if (clean(job.car_model) && clean(other.car_model) && !same('car_model', clean, other)) return false;
+    return same('customer_phone', phone, other) || same('address', address, other) ||
+      (same('customer_name', clean, other) && same('car_model', clean, other));
+  });
+}
+
+export function reportForDay(jobs, date) {
+  const occurs = (value) => Number.isFinite(Date.parse(value)) && day(new Date(value)) === date;
+  return jobs.reduce((report, job) => {
+    if (occurs(job.created_at)) report.received++;
+    if (occurs(job.assigned_at)) report.assigned++;
+    if (occurs(job.completed_at) && job.status === 'COMPLETED') report.completed++;
+    if (occurs(job.created_at) && job.status === 'DUPLICATE') report.duplicates++;
+    if (occurs(job.created_at) && job.status === 'CANCELLED') report.cancelledFromIntake++;
+    return report;
+  }, { received: 0, assigned: 0, completed: 0, duplicates: 0, cancelledFromIntake: 0 });
+}

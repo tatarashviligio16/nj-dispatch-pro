@@ -1,38 +1,13 @@
+import { authorize, json, readJson } from '../_dispatch-auth.js';
+
 export async function onRequestPost({ request, env }) {
-  const json = (data, status = 200) =>
-    Response.json(data, {
-      status,
-      headers: { "Cache-Control": "no-store" }
-    });
-
-  const token = request.headers.get("Authorization");
-
-  if (!token || !token.startsWith("Bearer ")) {
-    return json({ error: "Unauthorized" }, 401);
-  }
+  const denial = await authorize(request, env);
+  if (denial) return denial;
+  const { body, error } = await readJson(request, 8192);
+  if (error) return error;
+  const { technicians, destination } = body;
 
   try {
-    const auth = await fetch(
-      "https://svrlzdfzrymtnsgkldod.supabase.co/auth/v1/user",
-      {
-        headers: {
-          Authorization: token,
-          apikey: "sb_publishable_cYo-qNLSrduSYsHrXNGKew_LtEf9N5S"
-        }
-      }
-    );
-
-    if (!auth.ok) {
-      return json({ error: "Unauthorized" }, 401);
-    }
-
-    if (!env.ORS_API_KEY) {
-      return json({ error: "ORS API key missing" }, 500);
-    }
-
-    const body = await request.json();
-    const { technicians, destination } = body;
-
     const validPoint = p =>
       Array.isArray(p) &&
       p.length === 2 &&
@@ -47,11 +22,18 @@ export async function onRequestPost({ request, env }) {
       !validPoint(destination) ||
       !technicians.every(t =>
         t &&
-        typeof t.id === "string" &&
+        typeof t.id === "string" && t.id.length > 0 && t.id.length <= 100 &&
         validPoint(t.coordinates)
       )
     ) {
       return json({ error: "Invalid locations" }, 400);
+    }
+
+    if (new Set(technicians.map(t => t.id)).size !== technicians.length) {
+      return json({ error: "Repeated technician ID" }, 400);
+    }
+    if (!env.ORS_API_KEY) {
+      return json({ error: "Free routing API key missing" }, 503);
     }
 
     const locations = [
@@ -63,6 +45,7 @@ export async function onRequestPost({ request, env }) {
       "https://api.heigit.org/openrouteservice/v2/matrix/driving-car",
       {
         method: "POST",
+        signal: AbortSignal.timeout(12000),
         headers: {
           Authorization: env.ORS_API_KEY,
           "Content-Type": "application/json"
@@ -86,13 +69,14 @@ export async function onRequestPost({ request, env }) {
 
     const data = await response.json();
 
-    const results = technicians.map((t, i) => ({
-      id: t.id,
-      miles: data.distances[i][0],
-      eta_minutes: data.durations[i][0] === null
-        ? null
-        : Math.ceil(data.durations[i][0] / 60)
-    }));
+    const results = technicians.map((t, i) => {
+      const miles = data.distances?.[i]?.[0];
+      const seconds = data.durations?.[i]?.[0];
+      if (!Number.isFinite(miles) || miles < 0 || !Number.isFinite(seconds) || seconds < 0) {
+        return { id: t.id, miles: null, eta_minutes: null };
+      }
+      return { id: t.id, miles, eta_minutes: Math.ceil(seconds / 60) };
+    });
 
     results.sort((a, b) =>
       (a.eta_minutes ?? Infinity) -
@@ -107,7 +91,7 @@ export async function onRequestPost({ request, env }) {
   } catch {
     return json({
       error: "Matrix service unavailable"
-    }, 500);
+    }, 502);
   }
 }
 
