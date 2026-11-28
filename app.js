@@ -1149,7 +1149,7 @@ function renderJob(container, j) {
     );
   }
 
-  if (!closed && j.duplicate_review !== 'CLEAR') {
+  if (!closed && m.length && j.duplicate_review !== 'CLEAR') {
     a.append(button('Reviewed — not duplicate', async () => {
       if (!confirm('Confirm this is a distinct job?')) {
         return;
@@ -1195,16 +1195,18 @@ function renderJob(container, j) {
 
   ts.setAttribute('aria-label', 'Eligible technician');
   const assignButton = button('Assign', async () => {
-    if (
-      !ts.value ||
-      j.duplicate_review !== 'CLEAR'
-    ) {
-      throw Error(
-        'Review duplicates and select eligible technician'
-      );
+    const technicianId = ts.value;
+    if (!technicianId) throw Error('Select an eligible technician.');
+
+    if (j.duplicate_review !== 'CLEAR') {
+      const currentJobs = await loadJobs();
+      if (duplicateCandidates(j, currentJobs).length) {
+        await load();
+        throw Error('Possible duplicate found. Review the match before assigning.');
+      }
     }
 
-    if (!eligibleTechnicians(j).some(t => t.id === ts.value)) {
+    if (!eligibleTechnicians(j).some(t => t.id === technicianId)) {
       throw Error('Technician is not eligible');
     }
 
@@ -1220,7 +1222,7 @@ function renderJob(container, j) {
     }
     if (active.includes(j.status)) throw Error('Return job to NEW before reassigning.');
     await updateJob(j, {
-      technician_id: ts.value, status: 'ASSIGNED',
+      technician_id: technicianId, status: 'ASSIGNED', duplicate_review: 'CLEAR',
       assigned_at: new Date().toISOString(), completed_at: null
     });
 

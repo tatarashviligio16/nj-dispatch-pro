@@ -119,7 +119,7 @@ try {
   await job.getByRole('button', { name: 'Record Office approval' }).click();
   await job.getByText(/approved/).waitFor();
   await job.getByText('Office designated: Ben').waitFor();
-  await job.getByRole('button', { name: 'Reviewed — not duplicate' }).click();
+  assert.equal(await job.getByRole('button', { name: 'Reviewed — not duplicate' }).count(), 0);
   await job.getByRole('button', { name: /smart dispatch/i }).click();
   await job.getByText('Estimated arrival: 14 min').waitFor();
   await job.getByText('Matched address: Lyndhurst, NJ 07071').waitFor();
@@ -167,6 +167,18 @@ try {
   await job.getByText('ASSIGNED · Ben').waitFor();
   assert.match(await job.getByRole('link', { name: 'Send update in WhatsApp' }).getAttribute('href'),
     /^https:\/\/wa.me\/19735550100\?text=UPDATE/);
+
+  await page.getByPlaceholder('Paste company message').fill([
+    'Company: American Services', 'Job ID: POSSIBLE-DUP', 'Address: 920 Broad St, Newark NJ 07102',
+    'Service: Car Key Made', '2018 Honda Civic'
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByRole('button', { name: 'Save new job' }).click();
+  const possibleDuplicate = page.locator('article').filter({
+    has: page.getByRole('heading', { name: /POSSIBLE-DUP/ })
+  });
+  await possibleDuplicate.getByRole('button', { name: 'Reviewed — not duplicate' }).waitFor();
+  await possibleDuplicate.getByText(/Possible duplicate: TEST-2018/).waitFor();
 
   await page.locator('#logout').click();
   await page.getByRole('button', { name: 'Sign in' }).waitFor();
