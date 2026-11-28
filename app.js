@@ -480,7 +480,8 @@ async function smartDispatch(job) {
 
       const point = await dispatchGeocode(
         locationInfo.address,
-        allowArea
+        allowArea,
+        !allowArea
       );
 
       technicians.push({
