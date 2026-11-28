@@ -235,7 +235,8 @@ function parse(raw) {
     phone:
       line('Phone1|Phone|Ph|Customer Phone|Tel|Telephone') ||
       get(/Cx\s*([\d()\s-]+),/i),
-    car: line('Car Type|Vehicle|Car|Vehicle Model|Car Model'),
+    car: line('Car Type|Vehicle|Car|Vehicle Model|Car Model') ||
+      get(/\b((?:19|20)\d{2}[ \t]+(?:Acura|Audi|BMW|Buick|Cadillac|Chevrolet|Chevy|Chrysler|Dodge|Ford|GMC|Honda|Hyundai|Infiniti|Jeep|Kia|Lexus|Lincoln|Mazda|Mercedes(?:-Benz)?|Mitsubishi|Nissan|Ram|Subaru|Tesla|Toyota|Volkswagen|Volvo)\b)/i),
     apt: line('Suite|Unit|Apt|Apartment'),
     price: line('Price|Amount|Quote'),
     notes: line('Notes|Note|Comments')

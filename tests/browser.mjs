@@ -98,7 +98,7 @@ try {
   await page.getByRole('heading', { name: 'New job' }).waitFor();
   await page.getByPlaceholder('Paste company message').fill([
     'Company: American Services', 'Job ID: TEST-2018', 'Address: 920 Broad St, Newark NJ 07102',
-    'Service: Car Key Made', 'Customer: Test Customer', 'Phone: 9735550100', 'Vehicle: 2018 Honda Civic'
+    'Service: Car Key Made', 'Customer: Test Customer', 'Phone: 9735550100', '2018 Honda Civic'
   ].join('\n'));
   await page.getByRole('button', { name: 'Parse & review' }).click();
   await page.getByRole('button', { name: 'Save new job' }).click();
