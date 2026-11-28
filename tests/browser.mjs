@@ -8,7 +8,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const mockClient = `
 const tables = {
   jobs: [],
-  technicians: [{ id: 'ben', name: 'Ben', active: true, skills: ['Car Key Made', 'Car Lockout'],
+  technicians: [{ id: 'ben', name: 'Ben', active: true, skills: ['Car Lockout'],
     base_location: '10 Main St, Newark NJ 07102', whatsapp_phone: '19735550100' }],
   companies: [{ id: 'co', name: 'American Services' }],
   daily_roster: []
@@ -106,8 +106,10 @@ try {
   await job.getByText('ASK OFFICE', { exact: false }).waitFor();
   assert.ok(await job.getByRole('button', { name: 'Assign', exact: true }).isDisabled());
   await job.getByText('Job details and dispatch checks').click();
+  await job.getByLabel('Technician named by Office (optional)').selectOption('ben');
   await job.getByRole('button', { name: 'Record Office approval' }).click();
   await job.getByText(/approved/).waitFor();
+  await job.getByText('Office designated: Ben').waitFor();
   await job.getByRole('button', { name: 'Reviewed — not duplicate' }).click();
   await job.getByRole('button', { name: /smart dispatch/i }).click();
   await job.getByText('Estimated arrival: 14 min').waitFor();

@@ -108,6 +108,24 @@ try {
         select id, 'DEMO', 'Car Lockout', '1 Main Street' from public.companies`);
     assert.deepEqual((await clean.query('select external_job_id,status from public.jobs')).rows,
       [{ external_job_id: 'DEMO', status: 'NEW' }]);
+    await clean.exec('reset role');
+    await clean.exec(await readFile(new URL(
+      '../supabase/migrations/20261128150000_office_designated_technician.sql', import.meta.url), 'utf8'));
+    await clean.exec(`set role authenticated;
+      insert into public.technicians (name) values ('Named by Office'), ('Other');
+      insert into public.daily_roster (technician_id,work_date,status)
+        select id, (now() at time zone 'America/New_York')::date, 'WORKING' from public.technicians;
+      insert into public.jobs (company_id,external_job_id,job_type,address,car_model,duplicate_review,office_approved,office_technician_id)
+        select c.id, 'OFFICE', 'Car key made', '1 Main Street', '2021 Acura', 'CLEAR', true, t.id
+        from public.companies c cross join public.technicians t where t.name='Named by Office';`);
+    const assignNamed = name => clean.query(`update public.jobs set status='ASSIGNED',
+      technician_id=(select id from public.technicians where name=$1) where external_job_id='OFFICE'`, [name]);
+    await assert.rejects(assignNamed('Other'), /Assign the technician named by Office/);
+    await clean.exec("update public.daily_roster set status='DAY_OFF'");
+    await assert.rejects(assignNamed('Named by Office'), /Technician is unavailable/);
+    await clean.exec("update public.daily_roster set status='WORKING'");
+    await assignNamed('Named by Office');
+    assert.equal((await clean.query("select status from public.jobs where external_job_id='OFFICE'")).rows[0].status,'ASSIGNED');
   } finally {
     await clean.close();
   }

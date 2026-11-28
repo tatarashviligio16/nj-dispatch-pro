@@ -254,7 +254,10 @@ function workload(id, excludeJobId = null) {
 function eligibleTechnicians(job) {
   if (blocksDispatch(job)) return [];
   return techs.filter(t =>
-    qualified(t, job) && technicianAvailable(t, roster.find(r => r.technician_id === t.id))
+    (job.office_approved && job.office_technician_id
+      ? t.id === job.office_technician_id
+      : qualified(t, job)) &&
+    technicianAvailable(t, roster.find(r => r.technician_id === t.id))
   ).sort((a, b) => workload(a.id, job.id) - workload(b.id, job.id));
 }
 
@@ -1034,13 +1037,18 @@ function addJobDetails(card, job, rule) {
     await updateJob(job, {
       car_model: model, dispatch_notes: notes.value.trim(), remaining_minutes: minutes,
       dispatch_area: area.value || null,
-      office_approved: model === (job.car_model || '') && job.office_approved
+      office_approved: model === (job.car_model || '') && job.office_approved,
+      office_technician_id: model === (job.car_model || '') ? job.office_technician_id || null : null
     });
     await load();
   }));
-  if (rule?.code === 'ASK_OFFICE' && !job.office_approved) {
-    details.append(button('Record Office approval', async () => {
-      await updateJob(job, { office_approved: true });
+  if (rule?.code === 'ASK_OFFICE' && !job.technician_id) {
+    const techLabel = el('label', 'Technician named by Office (optional) ');
+    const officeTech = select([['', 'Office did not name a technician'], ...techs
+      .filter(t => t.active).map(t => [t.id, t.name])], job.office_technician_id || '');
+    techLabel.append(officeTech);
+    details.append(techLabel, button(job.office_approved ? 'Update Office instructions' : 'Record Office approval', async () => {
+      await updateJob(job, { office_approved: true, office_technician_id: officeTech.value || null });
       await load();
     }));
   }
@@ -1108,6 +1116,14 @@ function renderJob(container, j) {
     notice.className = approved ? 'rule-approved' :
       rule.code === 'DEALER_ONLY' ? 'rule-dealer' : 'rule-office';
     a.append(notice);
+  }
+  if (!closed && j.office_approved && j.office_technician_id) {
+    const recommended = techs.find(t => t.id === j.office_technician_id);
+    a.append(el('p', 'Office designated: ' + (recommended?.name || 'Technician') +
+      (j.status === 'NEW' && !eligible.length ? ' · unavailable for assignment' : '')));
+  } else if (j.status === 'NEW' && !blocksDispatch(j) && !eligible.length &&
+      jobKind(j.job_type) !== 'REKEY') {
+    a.append(el('p', 'No available technician with a matching skill.'));
   }
   if (!closed && jobKind(j.job_type) === 'REKEY') {
     a.append(el('p', eligible.length ? 'Rekey · Amir, Ben or Osher' :
