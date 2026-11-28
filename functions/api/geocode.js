@@ -213,17 +213,20 @@ export async function onRequestPost({ request, env }) {
   }
 
   try {
-    if (body.allowArea === true) {
-      const area = address.replace(/[, ]+(?:USA|United States)$/i, '').match(/^([a-z][a-z .'-]*?)[, ]+(?:(NJ|NY|PA|CT|DE)[, ]+)?(\d{5})(?:-\d{4})?$/i);
-      if (area) return await lookupArea(area[1].trim(), area[2]?.toUpperCase(), area[3]);
-    }
     const input = parseAddress(address);
     if (body.allowStreet === true && !input.house) {
       const street = address.replace(/[, ]+(?:USA|United States)$/i, '').match(
         /^(.+?\b(?:street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|court|ct|place|pl|lane|ln|terrace|ter|way|parkway|pkwy|highway|hwy|circle|cir))\.?[, ]+([^,]+?)[, ]+(NJ|NY|PA|CT|DE)[, ]+(\d{5})(?:-\d{4})?$/i
       );
-      if (!street) return json({ error: 'Enter the street, city, state and ZIP for a street-level estimate.' }, 400);
-      return await lookupStreet(street[1], street[2], street[3].toUpperCase(), street[4]);
+      if (street) return await lookupStreet(street[1], street[2], street[3].toUpperCase(), street[4]);
+    }
+
+    if (body.allowArea === true) {
+      const area = address.replace(/[, ]+(?:USA|United States)$/i, '').match(/^([a-z][a-z .'-]*?)[, ]+(?:(NJ|NY|PA|CT|DE)[, ]+)?(\d{5})(?:-\d{4})?$/i);
+      if (area) return await lookupArea(area[1].trim(), area[2]?.toUpperCase(), area[3]);
+    }
+    if (body.allowStreet === true && !input.house) {
+      return json({ error: 'Enter a street or city with state and ZIP for an estimate.' }, 400);
     }
 
     let results = [];

@@ -314,18 +314,14 @@ function hasStreetNumber(address) {
   return /^\d+[a-zA-Z]?(?:-\d+)?\s+/.test(address.trim());
 }
 
-async function dispatchGeocode(
-  address,
-  allowArea = false,
-  allowStreetFallback = false
-) {
+async function dispatchGeocode(address) {
   address = String(address || '').trim();
 
   if (!address) {
     throw Error('Missing address');
   }
   const cacheKey =
-    address.toLowerCase() + '|' + allowArea + '|' + allowStreetFallback;
+    address.toLowerCase();
 
   const cached = geocodeCache.get(cacheKey);
 
@@ -337,7 +333,7 @@ async function dispatchGeocode(
   }
 
   const data = await dispatchApi('/api/geocode', {
-    method: 'POST', body: JSON.stringify({ address, allowArea, allowStreet: !allowArea, allowStreetFallback })
+    method: 'POST', body: JSON.stringify({ address, allowArea: true, allowStreet: true, allowStreetFallback: true })
   });
 
   const choices = (data.results || []).filter(p =>
@@ -362,13 +358,13 @@ async function dispatchGeocode(
     point = exact[0];
   }
 
-  if (!point && allowArea && data.area_match === true && choices.length === 1 &&
+  if (!point && data.area_match === true && choices.length === 1 &&
       choices[0].coordinate_accuracy === 'ZIP_CENTER') {
     point = choices[0];
     accuracy = 'APPROXIMATE';
   }
 
-  if (!point && !allowArea && data.street_match === true && choices.length === 1 &&
+  if (!point && data.street_match === true && choices.length === 1 &&
       choices[0].coordinate_accuracy === 'STREET_CENTER') {
     point = choices[0];
     accuracy = 'APPROXIMATE';
@@ -377,7 +373,7 @@ async function dispatchGeocode(
   const hasHouseNumber =
     /^\s*\d+[a-zA-Z]?(?:-\d+)?\s+/.test(address);
 
-  if (!point && allowArea && !hasHouseNumber) {
+  if (!point && !hasHouseNumber) {
     const zip =
       address.match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1] || '';
 
@@ -428,7 +424,8 @@ async function dispatchGeocode(
       point.latitude
     ],
     address: point.address,
-    accuracy
+    accuracy,
+    precision: data.area_match ? 'ZIP_CENTER' : point.coordinate_accuracy
   };
 
   geocodeCache.set(cacheKey, {
@@ -451,11 +448,7 @@ async function smartDispatch(job) {
     throw Error('Matrix supports up to 30 technicians');
   }
 
-  const destination = await dispatchGeocode(
-    job.address,
-    false,
-    true
-  );
+  const destination = await dispatchGeocode(job.address);
 
   const technicians = [];
   const skipped = [];
@@ -473,16 +466,7 @@ async function smartDispatch(job) {
     }
 
     try {
-      const allowArea =
-        locationInfo.source === 'BASE_LOCATION' ||
-        locationInfo.source === 'MORNING_CHECK_IN' ||
-        locationInfo.source === 'CONFIRMED_LOCATION';
-
-      const point = await dispatchGeocode(
-        locationInfo.address,
-        allowArea,
-        !allowArea
-      );
+      const point = await dispatchGeocode(locationInfo.address);
 
       technicians.push({
         id: t.id,
@@ -697,7 +681,9 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
 
       output.append(destinationLabel);
       if (destination.accuracy === 'APPROXIMATE') {
-        output.append(el('p', hasStreetNumber(job.address)
+        output.append(el('p', destination.precision === 'ZIP_CENTER'
+          ? 'Area-level estimate · Based on the verified city and ZIP.'
+          : hasStreetNumber(job.address)
           ? 'Street-level estimate · House number could not be verified.'
           : 'Street-level destination · The customer can give the house number directly to the technician.'));
       }

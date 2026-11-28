@@ -357,3 +357,24 @@ test('Smart Dispatch can estimate from a verified street when Census drops its d
   assert.equal(fallback.street_match, true);
   assert.equal(fallback.results[0].coordinate_accuracy, 'STREET_CENTER');
 });
+
+test('combined geocoding distinguishes unnumbered streets from city and ZIP', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/auth/v1/')) return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    if (String(url).includes('arcgis.com')) return Response.json({ candidates: [{
+      address: 'S Main St, Orange, New Jersey, 07050',
+      attributes: { Addr_type: 'StreetName', City: 'Orange', RegionAbbr: 'NJ', Postal: '07050' },
+      location: { x: -74.23, y: 40.77 }
+    }] });
+    assert.match(String(url), /zippopotam.*07050/);
+    return Response.json({ 'post code': '07050', places: [{
+      'place name': 'Orange', 'state abbreviation': 'NJ', longitude: '-74.23', latitude: '40.77'
+    }] });
+  });
+  const run = async address => (await geocode({
+    request: post({ address, allowArea: true, allowStreet: true, allowStreetFallback: true }), env
+  })).json();
+  assert.equal((await run('South Main Street Orange NJ 07050')).results[0].coordinate_accuracy, 'STREET_CENTER');
+  assert.equal((await run('Orange NJ 07050')).results[0].coordinate_accuracy, 'ZIP_CENTER');
+  assert.equal((await run('Newark NJ 07050')).success, undefined);
+});
