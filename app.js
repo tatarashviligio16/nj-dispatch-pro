@@ -2006,6 +2006,12 @@ function createQuickStatus(t, r) {
 
 /* JERSEY PASS CARDS */
 
+function parseHandoffStops(value) {
+  return value.split(/\r?\n/)
+    .map(line => line.trim().replace(/^\d+[.)]\s+/, '').trim())
+    .filter(Boolean);
+}
+
 function jerseyRosterCard(t, type, name) {
   const card = jerseyCardHeader(
     t, type, name
@@ -2018,6 +2024,12 @@ function jerseyRosterCard(t, type, name) {
   card.append(createQuickStatus(t, r));
 
   const location = getTechnicianLocation(t);
+  const startingAddress = r?.start_location || t.base_location;
+  const handoffStops = r?.handoff_stops || [];
+
+  if (startingAddress) {
+    card.append(meta('STARTING POINT'), addressBox(startingAddress));
+  }
 
   card.append(
     meta('LAST KNOWN LOCATION'),
@@ -2042,6 +2054,14 @@ function jerseyRosterCard(t, type, name) {
           }) + ' ET'
       )
     );
+  }
+
+  if (handoffStops.length) {
+    const list = el('ol');
+    list.className = 'tech-address';
+    list.style.paddingInlineStart = '2rem';
+    for (const address of handoffStops) list.append(el('li', address));
+    card.append(meta('JOBS FROM PREVIOUS SHIFT'), list);
   }
 
   const activeJobs = jobs.filter(j =>
@@ -2126,6 +2146,13 @@ function jerseyRosterCard(t, type, name) {
   start.type = 'time';
 
   const current = field(details, 'Confirmed current location', r?.current_location || '');
+  const stopLabel = el('label', 'Jobs from previous shift · one address per line, in order');
+  const stopInput = el('textarea');
+  stopInput.rows = 3;
+  stopInput.style.minHeight = '6rem';
+  stopInput.value = handoffStops.join('\n');
+  stopLabel.append(stopInput);
+  details.append(stopLabel);
   details.append(
     button('Save check-in', async () => {
       if (loadedDate !== date()) {
@@ -2133,11 +2160,14 @@ function jerseyRosterCard(t, type, name) {
         throw Error('New work day. Please enter check-in again.');
       }
 
+      const stops = parseHandoffStops(stopInput.value);
+      const stopsChanged = JSON.stringify(stops) !== JSON.stringify(handoffStops);
       check(
         await db.from('daily_roster').upsert({
           technician_id: t.id,
           work_date: loadedDate,
           status: normalizedRosterStatus(r),
+          ...(stopsChanged && { handoff_stops: stops }),
           start_location: loc.value.trim(),
           current_location: current.value.trim() || null,
           location_updated_at: current.value.trim() && current.value.trim() !== r?.current_location
