@@ -3,7 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   day as date, activeStatuses as active, terminalStatuses, jobKind, dispatchRule,
   blocksDispatch, isUrgent, qualified, technicianAvailable, rankRoutes,
-  confirmationDue, duplicateCandidates, reportForDay
+  confirmationDue, duplicateCandidates, reportForDay, isOutOfArea, allRoutesOutOfArea
 } from './dispatch-rules.js';
 
 let db;
@@ -709,6 +709,16 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
       output.append(destinationLabel);
 
+      if (allRoutesOutOfArea(results, skipped)) {
+        const notice = el('p', 'OOA · Out of Area. All eligible technicians are over 60 driving minutes away.');
+        notice.className = 'rule-office';
+        output.append(notice);
+      } else if (skipped.length && results.length && results.every(route => isOutOfArea(route.eta_minutes))) {
+        const notice = el('p', 'Calculated routes are OOA. Job-level OOA is unconfirmed because some routes are missing.');
+        notice.className = 'rule-office';
+        output.append(notice);
+      }
+
       if (!results.length) {
         const warning = el(
           'p',
@@ -736,9 +746,9 @@ function createSmartDispatchPanel(job, technicianSelect) {
           'padding:12px;margin:8px 0;' +
           'border:1px solid #51564d;border-radius:8px;';
 
-        if (i === 0) {
-          card.style.borderColor = '#a6c5ae';
-        }
+        const outOfArea = isOutOfArea(r.eta_minutes);
+        if (outOfArea) card.style.borderColor = '#d0bd94';
+        else if (i === 0) card.style.borderColor = '#a6c5ae';
 
         const approximate =
           r.location?.accuracy !== 'EXACT';
@@ -747,9 +757,8 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
         card.append(
           el('h3',
-            (i === 0
-              ? 'Best calculated candidate: '
-              : '') + r.name
+            (i === 0 ? 'Best calculated candidate: ' : '') + r.name +
+              (outOfArea ? ' · OOA' : '')
           ),
           el('p',
             'Distance: ' + prefix +

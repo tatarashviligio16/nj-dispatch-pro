@@ -103,6 +103,15 @@ export function rankRoutes(routes, job) {
     a.score - b.score || a.eta - b.eta || a.name.localeCompare(b.name));
 }
 
+export function isOutOfArea(drivingMinutes) {
+  return Number.isFinite(drivingMinutes) && drivingMinutes > 60;
+}
+
+export function allRoutesOutOfArea(routes, skipped) {
+  return routes.length > 0 && skipped.length === 0 &&
+    routes.every(route => isOutOfArea(route.eta_minutes));
+}
+
 export function confirmationDue(job, now = Date.now()) {
   return job.status === 'ASSIGNED' && Number.isFinite(Date.parse(job.assigned_at)) &&
     now - Date.parse(job.assigned_at) >= 5 * 60_000;

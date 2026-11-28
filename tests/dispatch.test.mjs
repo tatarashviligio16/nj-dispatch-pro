@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   blocksDispatch, confirmationDue, day, dispatchRule, duplicateCandidates, isUrgent,
-  qualified, rankRoutes, reportForDay, technicianAvailable
+  qualified, rankRoutes, reportForDay, technicianAvailable, isOutOfArea, allRoutesOutOfArea
 } from '../dispatch-rules.js';
 import { onRequestPost as geocode } from '../functions/api/geocode.js';
 import { onRequestPost as matrix } from '../functions/api/matrix.js';
@@ -198,4 +198,14 @@ test('matrix double-checks an implausible local detour and never ranks an unveri
     { id: 'ben', miles: null, eta_minutes: null, reason: 'unverified_detour' }
   ]);
   assert.equal(mock.mock.calls.filter(call => String(call.arguments[0]).includes('/directions/')).length, 2);
+});
+
+test('OOA uses driving time beyond 60 minutes and requires a complete candidate set', () => {
+  assert.equal(isOutOfArea(60), false);
+  assert.equal(isOutOfArea(61), true);
+  assert.equal(isOutOfArea(null), false);
+  assert.equal(allRoutesOutOfArea([{ eta_minutes: 61 }, { eta_minutes: 90 }], []), true);
+  assert.equal(allRoutesOutOfArea([{ eta_minutes: 45, eta: 120 }], []), false);
+  assert.equal(allRoutesOutOfArea([{ eta_minutes: 61 }], ['Missing route']), false);
+  assert.equal(allRoutesOutOfArea([], []), false);
 });

@@ -59,6 +59,7 @@ export function createClient() {
 }
 `;
 
+let fixtureEta = 14;
 const server = createServer(async (req, res) => {
   const url = req.url;
   if (url === '/api/config' || url === '/api/geocode' || url === '/api/matrix') {
@@ -76,7 +77,7 @@ const server = createServer(async (req, res) => {
               longitude: -74.1245, latitude: 40.8094, accuracy: 'APPROXIMATE', coordinate_accuracy: 'ZIP_CENTER' }] }
           : { success: true, exact_match: true, automatic_match: true, results: [{ address: '920 Broad St, Newark NJ 07102',
               longitude: -74.17, latitude: 40.73, accuracy: 'EXACT', requires_confirmation: false }] }
-        : { success: true, results: [{ id: 'ben', miles: 7, eta_minutes: 14 }] };
+        : { success: true, results: [{ id: 'ben', miles: 7, eta_minutes: fixtureEta }] };
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     return;
   }
@@ -123,6 +124,11 @@ try {
   await job.getByRole('button', { name: /smart dispatch/i }).click();
   await job.getByText('Estimated arrival: 14 min').waitFor();
   await job.getByText('Matched address: Lyndhurst, NJ 07071').waitFor();
+  fixtureEta = 61;
+  await job.getByRole('button', { name: /smart dispatch/i }).click();
+  await job.getByText(/Out of Area. All eligible technicians/).waitFor();
+  await job.getByRole('heading', { name: /Ben · OOA/ }).waitFor();
+
   await job.getByRole('button', { name: 'Select technician' }).click();
   await job.getByRole('button', { name: 'Assign', exact: true }).click();
   await job.getByRole('button', { name: 'Record K · accepted' }).click();
