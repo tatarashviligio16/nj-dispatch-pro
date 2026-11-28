@@ -32,7 +32,8 @@ export async function onRequestPost({ request, env }) {
     if (new Set(technicians.map(t => t.id)).size !== technicians.length) {
       return json({ error: "Repeated technician ID" }, 400);
     }
-    if (!env.ORS_API_KEY) {
+    const routingKey = env.ORS_API_KEY?.trim();
+    if (!routingKey) {
       return json({ error: "Free routing API key missing" }, 503);
     }
 
@@ -47,7 +48,7 @@ export async function onRequestPost({ request, env }) {
         method: "POST",
         signal: AbortSignal.timeout(12000),
         headers: {
-          Authorization: env.ORS_API_KEY,
+          Authorization: routingKey,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
@@ -61,10 +62,15 @@ export async function onRequestPost({ request, env }) {
     );
 
     if (!response.ok) {
-      return json({
-        error: "Matrix request failed",
-        status: response.status
-      }, 502);
+      const status = response.status;
+      const reason = {
+        400: "HeiGIT rejected the route request",
+        401: "HeiGIT rejected the routing API key",
+        403: "The routing API key cannot access HeiGIT Matrix",
+        404: "HeiGIT could not find a route or endpoint",
+        429: "HeiGIT routing quota reached"
+      }[status] || "HeiGIT Matrix service returned an error";
+      return json({ error: `${reason} (HTTP ${status})`, status }, 502);
     }
 
     const data = await response.json();
