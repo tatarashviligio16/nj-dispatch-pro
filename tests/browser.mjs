@@ -29,6 +29,13 @@ export function createClient() {
       signInWithPassword: async () => { signedIn = true; return { data: { session } }; },
       signOut: async () => { signedIn = false; return { data: {} }; }
     },
+    async rpc(name, { job_data, assigned_technician, handoff_status }) {
+      if (name !== 'import_shift_handoff') throw Error('Unexpected RPC');
+      tables.jobs.push({ ...job_data, id: 'handoff-fixture', created_at: new Date().toISOString(),
+        status: handoff_status, technician_id: assigned_technician, duplicate_review: 'CLEAR',
+        handoff_at: new Date().toISOString(), dispatch_revision: 0 });
+      return { data: 'handoff-fixture' };
+    },
     from(name) {
       const records = tables[name];
       const filters = [];
@@ -143,15 +150,13 @@ try {
 
   await job.getByRole('button', { name: 'Select technician' }).click();
   await job.getByRole('button', { name: 'Assign', exact: true }).click();
-  await job.getByRole('button', { name: 'Record K · accepted' }).click();
+  await job.getByRole('button', { name: 'Accepted · K' }).click();
   await job.getByText('ACCEPTED · Ben').waitFor();
-  assert.equal(await job.getByLabel('Job status').locator('option[value="SCHEDULED"]').count(), 0);
-  await job.getByRole('button', { name: 'More statuses' }).click();
-  assert.equal(await job.getByLabel('Job status').locator('option[value="SCHEDULED"]').count(), 1);
-  await job.getByRole('button', { name: 'Fewer statuses' }).click();
+  assert.equal(await job.getByRole('button', { name: 'On the way', exact: true }).count(), 1);
 
-  await job.getByLabel('Job status').selectOption('NO_ANSWER');
-  await job.getByRole('button', { name: 'Update status' }).click();
+  await job.getByText('Job details and dispatch checks').click();
+  await job.getByLabel('Other status').selectOption('NO_ANSWER');
+  await job.getByRole('button', { name: 'Apply other status' }).click();
   await job.getByText(/Notify originating company/).waitFor();
   await job.getByRole('button', { name: 'Mark company notified' }).click();
   await job.getByText('Company notified', { exact: true }).waitFor();
@@ -180,9 +185,9 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   assert.equal(await job.getByRole('button', { name: 'Assign', exact: true }).count(), 0);
 
-  await job.getByLabel('Job status').selectOption('CANCELLED');
+  await job.getByRole('button', { name: 'Cancel job' }).click();
   await job.getByLabel('Cancellation reason').selectOption('OOA');
-  await job.getByRole('button', { name: 'Update status' }).click();
+  await job.getByRole('button', { name: 'Confirm cancellation' }).click();
   await page.getByText('Cancelled jobs (1)', { exact: true }).click();
   await job.getByText('Cancellation reason: OOA · Out of Area').waitFor();
   assert.equal(await page.getByText('Closed jobs (0)', { exact: true }).count(), 1);
@@ -258,6 +263,20 @@ try {
   await page.getByText(/ASK COMPANY · Confirm vehicle/).waitFor();
   assert.match(await page.locator('.job-feed article').first().getByRole('heading', { level: 2 }).textContent(),
     /ASK-COMPANY-FIRST/);
+
+  await page.getByText('Shift handoff', { exact: true }).click();
+  const handoff = page.locator('.shift-handoff');
+  await handoff.getByPlaceholder('Paste handoff message (optional)').fill([
+    'American Services', 'Job ID: HANDOFF-1',
+    'Address: 20 Main Street, Newark, NJ 07102', 'Job Type: Car Lockout'
+  ].join('\n'));
+  await handoff.getByRole('button', { name: 'Review handoff job' }).click();
+  await handoff.getByLabel('Previous shift technician').selectOption('efi');
+  await handoff.getByLabel('Handoff status').selectOption('ON_THE_WAY');
+  await handoff.getByRole('button', { name: 'Save handoff job' }).click();
+  const carried = page.locator('article').filter({ hasText: 'HANDOFF-1' });
+  await carried.getByText('ON_THE_WAY · Efi').waitFor();
+  await carried.getByText('Previous shift handoff', { exact: true }).waitFor();
 
   await page.locator('#logout').click();
   await page.getByRole('button', { name: 'Sign in' }).waitFor();

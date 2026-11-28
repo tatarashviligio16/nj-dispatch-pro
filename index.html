@@ -645,6 +645,38 @@ button:disabled {
 
 /* Dispatch actions and report layout */
 
+.shift-handoff {
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.shift-handoff > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.shift-handoff > ul {
+  padding-inline-start: 20px;
+  line-height: 1.8;
+}
+
+.shift-handoff .intake-panel {
+  margin-top: 12px;
+}
+
+.route-technician[data-group="green"] h3,
+.route-technician-name[data-group="green"] {
+  color: #b3c9b2;
+}
+
+.route-technician[data-group="yellow"] h3,
+.route-technician-name[data-group="yellow"] {
+  color: #d2bf93;
+}
+
 .job-archives,
 .job-feed {
   padding: 0;

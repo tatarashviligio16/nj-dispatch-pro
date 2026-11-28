@@ -21,12 +21,6 @@ const companyName = name =>
     ? 'Yogev 24/7 Locksmith'
     : String(name).trim();
 
-const statuses = [
-  'NEW', ...active, 'POSTPONED', 'SCHEDULED',
-  'NO_ANSWER', 'ON_HOLD', 'CANCELLED',
-  'COMPLETED', 'DUPLICATE'
-];
-
 const rosterStatuses = [
   ['WORKING', 'AVAILABLE'],
   ['SLEEPING', 'SLEEPING'],
@@ -655,6 +649,10 @@ function createWhatsAppButton(job) {
 
 /* SMART DISPATCH INTERFACE */
 
+function routeTechGroup(name) {
+  return groups.find(group => group.names.some(tech => tech.toLowerCase() === name.toLowerCase()))?.type || '';
+}
+
 function createSmartDispatchPanel(job, technicianSelect) {
   const panel = el('section');
   panel.className = 'smart-dispatch';
@@ -723,6 +721,8 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
       results.forEach((r, i) => {
         const card = el('div');
+        card.className = 'route-technician';
+        card.dataset.group = routeTechGroup(r.name);
 
         card.style.cssText =
           'padding:12px;margin:8px 0;' +
@@ -837,9 +837,12 @@ function createSmartDispatchPanel(job, technicianSelect) {
         const other = el('section');
         other.append(el('h3', 'Other online technicians · distance only'));
         for (const route of comparison) {
+          const title = el('h4', route.name + (isOutOfArea(route.eta_minutes) ? ' · OOA' : ''));
+          title.className = 'route-technician-name';
+          title.dataset.group = routeTechGroup(route.name);
           const approximate = route.location.accuracy === 'APPROXIMATE' || destination.accuracy === 'APPROXIMATE' ? '~' : '';
           other.append(
-            el('h4', route.name + (isOutOfArea(route.eta_minutes) ? ' · OOA' : '')),
+            title,
             el('p', 'Distance: ' + approximate + route.miles.toFixed(2) +
               ' miles · Driving ETA: ' + approximate + route.eta_minutes + ' min'),
             el('p', 'Starting location: ' + route.location.matched_address)
@@ -882,17 +885,17 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
 /* NEW JOB FORM */
 
-function renderNewJob(container) {
+function renderNewJob(container, handoff = false) {
   const s = el('section');
   s.className = 'intake-panel';
-  s.append(el('h2', 'New job'));
+  s.append(el('h2', handoff ? 'Add a job from the previous shift' : 'New job'));
 
   const raw = el('textarea');
   raw.rows = 6;
-  raw.placeholder = 'Paste company message';
+  raw.placeholder = handoff ? 'Paste handoff message (optional)' : 'Paste company message';
   raw.setAttribute('aria-label', 'Company message');
 
-  s.append(raw, button('Parse & review', () => {
+  s.append(raw, button(handoff ? 'Review handoff job' : 'Parse & review', () => {
     const p = parse(raw.value);
 
     s.querySelector('.job-review')?.remove();
@@ -953,7 +956,21 @@ function renderNewJob(container) {
     showAddressNotice();
     f.append(addressNotice);
 
-    f.append(button('Save new job', async () => {
+    const handoffTech = handoff ? select([['', 'Select technician'], ...techs
+      .filter(t => t.active).map(t => [t.id, t.name])], '') : null;
+    const handoffStatus = handoff ? select([
+      ['ASSIGNED', 'Assigned · waiting for K'], ['ACCEPTED', 'Accepted'],
+      ['ON_THE_WAY', 'On the way'], ['IN_PROGRESS', 'Working at the job']
+    ], 'ACCEPTED') : null;
+    if (handoff) {
+      const techLabel = el('label', 'Previous shift technician ');
+      const statusLabel = el('label', 'Handoff status ');
+      techLabel.append(handoffTech);
+      statusLabel.append(handoffStatus);
+      f.append(techLabel, statusLabel);
+    }
+
+    f.append(button(handoff ? 'Save handoff job' : 'Save new job', async () => {
       const j = Object.fromEntries(
         Object.entries(fields).map(([k, v]) => [
           k,
@@ -980,16 +997,43 @@ function renderNewJob(container) {
       if (dispatchRule(j)?.code === 'HOLD') j.status = 'ON_HOLD';
       j.duplicate_review = 'PENDING';
 
-      check(await db.from('jobs').insert(j));
+      if (handoff) {
+        if (!handoffTech.value) throw Error('Select the technician who already has this job.');
+        const matches = duplicateCandidates(j, await loadJobs());
+        if (matches.length && !confirm('Possible duplicate: ' +
+            matches.map(match => match.external_job_id).join(', ') + '. Save as a distinct job?')) return;
+        check(await db.rpc('import_shift_handoff', {
+          job_data: j, assigned_technician: handoffTech.value, handoff_status: handoffStatus.value
+        }));
+      } else {
+        check(await db.from('jobs').insert(j));
+      }
 
       await load();
-      msg('New job saved successfully');
+      msg(handoff ? 'Handoff job saved' : 'New job saved successfully');
     }));
 
     s.append(f);
   }));
 
   container.append(s);
+}
+
+function renderShiftHandoff(container) {
+  const panel = el('details');
+  panel.className = 'shift-handoff';
+  panel.append(el('summary', 'Shift handoff'));
+  const list = el('ul');
+  const ongoing = jobs.filter(job => job.technician_id && active.includes(job.status));
+  for (const job of ongoing) {
+    const technician = techs.find(t => t.id === job.technician_id);
+    list.append(el('li', [technician?.name || 'Technician', job.external_job_id,
+      job.job_type, job.status, job.address].join(' · ')));
+  }
+  if (ongoing.length) panel.append(list);
+  else panel.append(el('p', 'No technician has an active job on the board.'));
+  renderNewJob(panel, true);
+  container.append(panel);
 }
 
 /* JOB CARDS */
@@ -1103,6 +1147,7 @@ function renderJob(container, j) {
   state.className = 'job-state';
   header.append(title, state);
   a.append(header);
+  if (j.handoff_at) a.append(el('p', 'Previous shift handoff'));
 
   const closed = terminalStatuses.includes(j.status);
   const rule = dispatchRule(j);
@@ -1274,27 +1319,6 @@ function renderJob(container, j) {
     assignment.className = 'job-controls';
     assignment.append(ts, assignButton);
     if (j.status === 'NEW') a.append(assignment);
-    const availableStatuses = statuses.filter(status => status !== 'DUPLICATE' &&
-      (!reactivatedHold || ['ON_HOLD', 'CANCELLED'].includes(status)) &&
-      (status !== 'ASSIGNED' || j.status === 'ASSIGNED') &&
-      ((!active.includes(status) && status !== 'COMPLETED') || active.includes(j.status)) &&
-      (j.status !== 'ASSIGNED' || !['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS', 'COMPLETED'].includes(status)));
-    const standardTransitions = {
-      NEW: [],
-      ASSIGNED: [],
-      ACCEPTED: ['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS', 'COMPLETED'],
-      ON_THE_WAY: ['ON_SITE', 'IN_PROGRESS', 'COMPLETED'],
-      ON_SITE: ['IN_PROGRESS', 'COMPLETED'],
-      IN_PROGRESS: ['COMPLETED']
-    };
-    const standard = new Set([j.status, 'NO_ANSWER', 'CANCELLED',
-      ...(standardTransitions[j.status] || ['NEW'])]);
-    const statusOptions = list => list.map(status =>
-      [status, status === 'NO_ANSWER' ? 'Waiting for customer (NA)' : status]);
-    const primaryStatuses = availableStatuses.filter(status => standard.has(status));
-    let allStatusesVisible = false;
-    const st = select(statusOptions(primaryStatuses), j.status);
-    st.setAttribute('aria-label', 'Job status');
     if (j.status === 'SCHEDULED' && j.scheduled_at) {
       const reminder = el('p', 'Scheduled for ' + new Date(j.scheduled_at).toLocaleString('en-US', {
         timeZone: 'America/New_York'
@@ -1302,44 +1326,56 @@ function renderJob(container, j) {
       reminder.dataset.scheduled = j.scheduled_at;
       a.append(reminder);
     }
-    const statusControls = el('div');
-    statusControls.className = 'job-controls';
-    const statusLabel = el('label', 'Job status ');
-    statusLabel.append(st);
-    statusControls.append(statusLabel);
+
+    const actions = el('div');
+    actions.className = 'job-controls';
+    if (j.status === 'ASSIGNED') actions.append(button('Accepted · K', () => setJobStatus(j, 'ACCEPTED')));
+    if (j.status === 'ACCEPTED') actions.append(button('On the way', () => setJobStatus(j, 'ON_THE_WAY')));
+    if (['ACCEPTED', 'ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS'].includes(j.status)) {
+      actions.append(button('Completed', () => setJobStatus(j, 'COMPLETED')));
+    }
+
+    const cancellation = el('div');
+    cancellation.className = 'job-controls';
+    cancellation.hidden = true;
     const reason = select([['', 'Choose reason'], ...cancellationReasons], '');
     const reasonLabel = el('label', 'Cancellation reason ');
     reasonLabel.append(reason);
-    statusControls.append(reasonLabel);
-    const schedule = field(statusControls, 'Scheduled time with UTC offset', j.scheduled_at || '');
-    schedule.placeholder = '2026-12-15T09:00:00-05:00';
-    const showStatusFields = () => {
-      reason.parentElement.hidden = st.value !== 'CANCELLED';
-      schedule.parentElement.hidden = st.value !== 'SCHEDULED';
-    };
-    st.onchange = showStatusFields;
-    showStatusFields();
-    statusControls.append(button('Update status', async () => {
-      await setJobStatus(j, st.value, reason.value.trim(), schedule.value.trim());
-    }));
-    if (availableStatuses.length > primaryStatuses.length) {
-      const more = button('More statuses', () => {
-        allStatusesVisible = !allStatusesVisible;
-        const options = select(statusOptions(allStatusesVisible ? availableStatuses : primaryStatuses), st.value);
-        const selected = options.value || j.status;
-        st.replaceChildren(...options.children);
-        st.value = selected;
-        more.textContent = allStatusesVisible ? 'Fewer statuses' : 'More statuses';
-        more.setAttribute('aria-expanded', String(allStatusesVisible));
-        showStatusFields();
-      });
-      more.setAttribute('aria-expanded', 'false');
-      statusControls.append(more);
+    cancellation.append(reasonLabel, button('Confirm cancellation',
+      () => setJobStatus(j, 'CANCELLED', reason.value)));
+    const cancel = button('Cancel job', () => {
+      cancellation.hidden = !cancellation.hidden;
+      cancel.setAttribute('aria-expanded', String(!cancellation.hidden));
+      if (!cancellation.hidden) reason.focus();
+    });
+    cancel.setAttribute('aria-expanded', 'false');
+    actions.append(cancel);
+    a.append(actions, cancellation);
+
+    if (details) {
+      if (active.includes(j.status) || reactivatedHold) details.append(createWhatsAppButton(j));
+      if (!reactivatedHold) {
+        const extra = ['NO_ANSWER', 'POSTPONED', 'SCHEDULED', 'ON_HOLD'];
+        if (j.status !== 'NEW') extra.push('NEW');
+        if (['ON_THE_WAY', 'ON_SITE'].includes(j.status)) {
+          if (j.status === 'ON_THE_WAY') extra.push('ON_SITE');
+          extra.push('IN_PROGRESS');
+        }
+        const status = select([['', 'Select action'], ...extra.filter(value => value !== j.status)
+          .map(value => [value, value === 'NO_ANSWER' ? 'Waiting for customer (NA)' : value])], '');
+        const statusLabel = el('label', 'Other status ');
+        statusLabel.append(status);
+        details.append(statusLabel);
+        const schedule = field(details, 'Scheduled time with UTC offset', j.scheduled_at || '');
+        schedule.parentElement.hidden = true;
+        status.onchange = () => { schedule.parentElement.hidden = status.value !== 'SCHEDULED'; };
+        details.append(button('Apply other status', async () => {
+          if (!status.value) throw Error('Select a status.');
+          await setJobStatus(j, status.value, '', schedule.value.trim());
+        }));
+      }
     }
-    if (active.includes(j.status) || reactivatedHold) statusControls.append(createWhatsAppButton(j));
-    a.append(statusControls);
     if (j.status === 'ASSIGNED') {
-      a.append(button('Record K · accepted', () => setJobStatus(j, 'ACCEPTED')));
       const reminder = el('p', 'K overdue · follow up with technician via WhatsApp');
       reminder.dataset.confirmation = j.id;
       reminder.hidden = !confirmationDue(j);
@@ -2308,6 +2344,7 @@ function render() {
   c.replaceChildren();
 
   if (tab === 'jobs') {
+    renderShiftHandoff(c);
     renderNewJob(c);
 
     const open = jobs.filter(job => !terminalStatuses.includes(job.status));
