@@ -448,3 +448,32 @@ test('Mount Olive 07828 accepts a Budd Lake street or falls back to the verified
   assert.equal((await lookup('Mt Olive')).results[0].coordinate_accuracy, 'ZIP_CENTER');
   assert.equal((await lookup('Newark')).success, undefined);
 });
+
+test('verified postal aliases allow matching streets without allowing a different city or ZIP', async t => {
+  const street = {
+    address: 'Example Rd, Postal City, New Jersey, 07001',
+    attributes: { Addr_type: 'StreetName', City: 'Postal City', RegionAbbr: 'NJ', Postal: '07001' },
+    location: { x: -74.26, y: 40.58 }
+  };
+  const postal = {
+    address: '07001, Example Township, New Jersey',
+    location: { x: -74.26, y: 40.58 },
+    attributes: { Addr_type: 'PostalLoc', City: 'Postal City', RegionAbbr: 'NJ', Postal: '07001' }
+  };
+  let candidates = [street, postal];
+  t.mock.method(globalThis, 'fetch', async url => String(url).includes('/auth/v1/')
+    ? Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } })
+    : Response.json({ candidates }));
+  const lookup = (city, zip = '07001', allowArea = false) => geocode({
+    request: post({ address: 'Example Road, ' + city + ', NJ ' + zip, allowStreet: true, allowArea }), env
+  });
+  assert.equal((await (await lookup('Example Township')).json()).results[0].coordinate_accuracy, 'STREET_CENTER');
+  assert.equal((await lookup('Newark')).status, 404);
+  assert.equal((await lookup('Example Township', '07002')).status, 404);
+  candidates = [postal];
+  assert.equal((await (await lookup('Example Township', '07001', true)).json()).results[0].coordinate_accuracy, 'ZIP_CENTER');
+  candidates = [street];
+  assert.equal((await lookup('Example Township')).status, 404);
+  candidates = [street, postal, { ...street, location: { x: -74.27, y: 40.58 } }];
+  assert.equal((await lookup('Example Township')).status, 404);
+});

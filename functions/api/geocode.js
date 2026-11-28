@@ -88,14 +88,35 @@ export async function onRequestPost({ request, env }) {
     if (!response.ok) return json({ error: 'Street lookup unavailable' }, 502);
     const data = await response.json();
     if (data.error) return json({ error: 'Street lookup unavailable' }, 502);
-    const matches = (data.candidates || []).filter(candidate => {
+    const candidates = data.candidates || [];
+    const requestedCity = cityKey(city, state, zip);
+    const postalAliases = candidates.filter(candidate => {
       const fields = candidate.attributes;
-      return fields?.Addr_type === 'StreetName' && fields.RegionAbbr === state &&
-        fields.Postal === zip && cityKey(fields.City, state, zip) === cityKey(city, state, zip) &&
-        normalize(candidate.address?.split(',')[0]) === normalize(street) &&
-        validCoordinates(candidate.location?.x, candidate.location?.y);
+      const [postalLabel, cityLabel] = (candidate.address || '').split(',').map(part => part.trim());
+      return fields?.Addr_type === 'PostalLoc' && fields.RegionAbbr === state &&
+        fields.Postal === zip && postalLabel === zip && cityKey(cityLabel, state, zip) === requestedCity &&
+        Boolean(fields.City);
+    });
+    const matches = candidates.filter(candidate => {
+      const fields = candidate.attributes;
+      if (fields?.Addr_type !== 'StreetName' || fields.RegionAbbr !== state || fields.Postal !== zip ||
+          normalize(candidate.address?.split(',')[0]) !== normalize(street) ||
+          !validCoordinates(candidate.location?.x, candidate.location?.y)) return false;
+      const providerCity = cityKey(fields.City, state, zip);
+      return providerCity && (providerCity === requestedCity ||
+        postalAliases.some(alias => cityKey(alias.attributes.City, state, zip) === providerCity));
     });
     if (matches.length !== 1) {
+      const postalPoints = postalAliases.filter(candidate =>
+        validCoordinates(candidate.location?.x, candidate.location?.y));
+      if (body.allowArea === true && postalPoints.length === 1) {
+        const point = postalPoints[0];
+        return json({
+          success: true, automatic_match: false, area_match: true,
+          results: [{ address: point.address, longitude: point.location.x, latitude: point.location.y,
+            accuracy: 'APPROXIMATE', coordinate_accuracy: 'ZIP_CENTER' }]
+        });
+      }
       return json({ error: 'Street could not be uniquely verified. Check the street, city, state and ZIP.' }, 404);
     }
     const match = matches[0];
