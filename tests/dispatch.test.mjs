@@ -425,3 +425,26 @@ test('manual lockout assignment accepts Green Techs while car keys stay Green on
   }
   assert.equal(qualified(yellow, { job_type: 'High Security Car Key' }, true), false);
 });
+
+test('Mount Olive 07828 accepts a Budd Lake street or falls back to the verified ZIP', async t => {
+  let streetAvailable = true;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/auth/v1/')) return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    if (String(url).includes('arcgis.com')) return Response.json({ candidates: streetAvailable ? [{
+      address: 'Stedwick Dr, Budd Lake, New Jersey, 07828',
+      attributes: { Addr_type: 'StreetName', City: 'Budd Lake', RegionAbbr: 'NJ', Postal: '07828' },
+      location: { x: -74.73, y: 40.87 }
+    }] : [] });
+    assert.match(String(url), /zippopotam.*07828/);
+    return Response.json({ 'post code': '07828', places: [{
+      'place name': 'Budd Lake', 'state abbreviation': 'NJ', longitude: '-74.73', latitude: '40.87'
+    }] });
+  });
+  const lookup = async city => (await geocode({ request: post({
+    address: 'Stedwick Drive, ' + city + ', NJ 07828', allowArea: true, allowStreet: true
+  }), env })).json();
+  assert.equal((await lookup('Mount Olive')).results[0].coordinate_accuracy, 'STREET_CENTER');
+  streetAvailable = false;
+  assert.equal((await lookup('Mt Olive')).results[0].coordinate_accuracy, 'ZIP_CENTER');
+  assert.equal((await lookup('Newark')).success, undefined);
+});

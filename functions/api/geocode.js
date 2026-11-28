@@ -37,6 +37,7 @@ export async function onRequestPost({ request, env }) {
     const key = normalize(city);
     if (state === 'NJ' && zip === '07050' && key === 'cityoforange') return 'orange';
     if (state === 'NJ' && zip === '07424' && key === 'woodlandpark') return 'littlefalls';
+    if (state === 'NJ' && zip === '07828' && /^(mount|mt)olive(?:township)?$/.test(key)) return 'buddlake';
     return key;
   }
 
@@ -103,6 +104,13 @@ export async function onRequestPost({ request, env }) {
       results: [{ address: match.address, longitude: match.location.x, latitude: match.location.y,
         accuracy: 'APPROXIMATE', coordinate_accuracy: 'STREET_CENTER' }]
     });
+  }
+
+  async function lookupStreetOrArea(street, city, state, zip) {
+    const streetResult = await lookupStreet(street, city, state, zip).catch(() => null);
+    if (streetResult?.ok || body.allowArea !== true) return streetResult;
+    const areaResult = await lookupArea(city, state, zip).catch(() => null);
+    return areaResult?.ok ? areaResult : streetResult;
   }
 
   function parseAddress(value) {
@@ -220,7 +228,10 @@ export async function onRequestPost({ request, env }) {
       const street = address.replace(/[, ]+(?:USA|United States)$/i, '').match(
         /^(.+?\b(?:street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|court|ct|place|pl|lane|ln|terrace|ter|way|parkway|pkwy|highway|hwy|circle|cir))\.?[, ]+([^,]+?)[, ]+(NJ|NY|PA|CT|DE)[, ]+(\d{5})(?:-\d{4})?$/i
       );
-      if (street) return await lookupStreet(street[1], street[2], street[3].toUpperCase(), street[4]);
+      if (street) {
+        return await lookupStreetOrArea(street[1], street[2], street[3].toUpperCase(), street[4]) ||
+          json({ error: 'Street lookup unavailable' }, 502);
+      }
     }
 
     if (body.allowArea === true) {
@@ -559,13 +570,8 @@ export async function onRequestPost({ request, env }) {
 
     if (body.allowStreetFallback === true && input.house && input.street &&
         input.city && input.state && input.zip && !results.some(result => result.accuracy === 'EXACT')) {
-      const street = await lookupStreet(input.street, input.city, input.state, input.zip)
-        .catch(() => null);
-      if (street?.ok) return street;
-      if (body.allowArea === true) {
-        const area = await lookupArea(input.city, input.state, input.zip).catch(() => null);
-        if (area?.ok) return area;
-      }
+      const estimate = await lookupStreetOrArea(input.street, input.city, input.state, input.zip);
+      if (estimate?.ok) return estimate;
     }
 
     if (!results.length) {
