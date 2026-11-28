@@ -3,7 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   day as date, activeStatuses as active, terminalStatuses, jobKind, dispatchRule,
   blocksDispatch, isUrgent, qualified, technicianAvailable, rankRoutes,
-  confirmationDue, duplicateCandidates, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin
+  confirmationDue, duplicateCandidates, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, lockoutRouteCanBeRecommended
 } from './dispatch-rules.js';
 
 let db;
@@ -499,6 +499,7 @@ async function smartDispatch(job) {
     return {
       results: [],
       comparison: [],
+      eligibleRoutes: [],
       skipped,
       destination
     };
@@ -537,9 +538,13 @@ async function smartDispatch(job) {
         location: locationDetails.get(r.id)
       };
     });
-  const results = rankRoutes(routes.filter(route => eligibleIds.has(route.id)), job);
-  const comparison = routes.filter(route => !eligibleIds.has(route.id))
-    .sort((a, b) => a.eta_minutes - b.eta_minutes || a.name.localeCompare(b.name));
+  const eligibleRoutes = rankRoutes(routes.filter(route => eligibleIds.has(route.id)), job);
+  const results = eligibleRoutes.filter(route => lockoutRouteCanBeRecommended(route, job));
+  const comparison = [
+    ...routes.filter(route => !eligibleIds.has(route.id)),
+    ...eligibleRoutes.filter(route => !lockoutRouteCanBeRecommended(route, job))
+      .map(route => ({ ...route, lockoutLimitExceeded: true }))
+  ].sort((a, b) => a.eta_minutes - b.eta_minutes || a.name.localeCompare(b.name));
 
   const routed = new Set(routes.map(route => route.id));
   for (const t of online) {
@@ -550,7 +555,7 @@ async function smartDispatch(job) {
       : 'route unavailable');
   }
 
-  return { results, comparison, skipped, destination };
+  return { results, comparison, eligibleRoutes, skipped, destination };
 }
 
 /* WHATSAPP */
@@ -671,7 +676,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
     );
 
     try {
-      const { results, comparison, skipped, destination } = await smartDispatch(job);
+      const { results, comparison, eligibleRoutes, skipped, destination } = await smartDispatch(job);
       const skippedEligible = skipped.filter(route => route.eligible);
 
       output.replaceChildren();
@@ -689,11 +694,11 @@ function createSmartDispatchPanel(job, technicianSelect) {
         output.append(el('p', 'Street-level destination · The customer can give the house number directly to the technician.'));
       }
 
-      if (allRoutesOutOfArea(results, skippedEligible)) {
+      if (allRoutesOutOfArea(eligibleRoutes, skippedEligible)) {
         const notice = el('p', 'OOA · Out of Area. All eligible technicians are over 60 driving minutes away.');
         notice.className = 'rule-office';
         output.append(notice);
-      } else if (skippedEligible.length && results.length && results.every(route => isOutOfArea(route.eta_minutes))) {
+      } else if (skippedEligible.length && eligibleRoutes.length && eligibleRoutes.every(route => isOutOfArea(route.eta_minutes))) {
         const notice = el('p', 'Calculated routes are OOA. Job-level OOA is unconfirmed because some routes are missing.');
         notice.className = 'rule-office';
         output.append(notice);
@@ -702,7 +707,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
       if (!results.length) {
         const warning = el(
           'p',
-          'No verified routes for technicians eligible for this job'
+          'No recommended technician found for this job'
         );
 
         warning.style.color = '#d0bd94';
@@ -837,16 +842,21 @@ function createSmartDispatchPanel(job, technicianSelect) {
         const other = el('section');
         other.append(el('h3', 'Other online technicians · distance only'));
         for (const route of comparison) {
+          const card = el('div');
+          card.className = 'route-technician route-comparison';
+          card.dataset.group = routeTechGroup(route.name);
           const title = el('h4', route.name + (isOutOfArea(route.eta_minutes) ? ' · OOA' : ''));
           title.className = 'route-technician-name';
           title.dataset.group = routeTechGroup(route.name);
           const approximate = route.location.accuracy === 'APPROXIMATE' || destination.accuracy === 'APPROXIMATE' ? '~' : '';
-          other.append(
+          card.append(
             title,
             el('p', 'Distance: ' + approximate + route.miles.toFixed(2) +
               ' miles · Driving ETA: ' + approximate + route.eta_minutes + ' min'),
             el('p', 'Starting location: ' + route.location.matched_address)
           );
+          if (route.lockoutLimitExceeded) card.append(el('p', 'Green Tech · lockout arrival over 20 min'));
+          other.append(card);
         }
         output.append(other);
       }

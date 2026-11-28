@@ -98,6 +98,10 @@ export function technicianRouteOrigin(technician, roster, jobs, excludedJobId, w
     : { address: technician.base_location || '', source: 'BASE_LOCATION' });
 }
 
+export function lockoutRouteCanBeRecommended(route, job) {
+  return !isUrgent(job) || !greenTechnicians.includes(route.name.trim().toLowerCase()) || route.eta <= 20;
+}
+
 export function rankRoutes(routes, job) {
   const kind = jobKind(job.job_type);
   const lockoutPriority = isUrgent(job) || kind === 'CAR_LOCK_CHANGE';
@@ -125,8 +129,18 @@ export function rankRoutes(routes, job) {
     const regionalPreference = regional.includes(name);
     const score = eta + (preferred || regionalPreference ? 0 : 10) - (regionalPreference ? 8 : 0);
     return { ...route, eta, score };
-  }).sort((a, b) => Number(a.eta > 45) - Number(b.eta > 45) ||
-    a.score - b.score || a.eta - b.eta || a.name.localeCompare(b.name));
+  }).sort((a, b) => {
+    if (isUrgent(job)) {
+      const areaOrder = Number(isOutOfArea(a.eta_minutes)) - Number(isOutOfArea(b.eta_minutes));
+      const groupOrder = Number(greenTechnicians.includes(a.name.trim().toLowerCase())) -
+        Number(greenTechnicians.includes(b.name.trim().toLowerCase()));
+      if (areaOrder || groupOrder) return areaOrder || groupOrder;
+    } else {
+      const targetOrder = Number(a.eta > 45) - Number(b.eta > 45);
+      if (targetOrder) return targetOrder;
+    }
+    return a.score - b.score || a.eta - b.eta || a.name.localeCompare(b.name);
+  });
 }
 
 export function isOutOfArea(drivingMinutes) {

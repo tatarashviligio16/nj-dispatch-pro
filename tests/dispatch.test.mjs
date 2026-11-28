@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   blocksDispatch, confirmationDue, day, dispatchRule, duplicateCandidates, isUrgent,
-  qualified, rankRoutes, reportForDay, technicianAvailable, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin
+  qualified, rankRoutes, reportForDay, technicianAvailable, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, lockoutRouteCanBeRecommended
 } from '../dispatch-rules.js';
 import { onRequestPost as geocode } from '../functions/api/geocode.js';
 import { onRequestPost as matrix } from '../functions/api/matrix.js';
@@ -289,4 +289,18 @@ test('Manhattan ZIP accepts New York aliases without accepting a conflicting sta
   assert.equal((await valid.json()).area_match, true);
   assert.equal((await request('New York NJ 10021')).status, 404);
   assert.equal((await request('Brooklyn NY 10021')).status, 404);
+});
+
+test('lockout ranking prefers in-area Yellow Techs and only recommends Green Techs up to 20 minutes arrival', () => {
+  const job = { job_type: 'House Lockout' };
+  const routes = rankRoutes([
+    { name: 'Ben', eta_minutes: 29, wait: 0 },
+    { name: 'Osher', eta_minutes: 10, wait: 10 },
+    { name: 'Liron', eta_minutes: 10, wait: 11 },
+    { name: 'Efi', eta_minutes: 44, wait: 0 },
+    { name: 'Amir', eta_minutes: 61, wait: 0 }
+  ], job);
+  assert.deepEqual(routes.filter(route => lockoutRouteCanBeRecommended(route, job)).map(route => route.name),
+    ['Efi', 'Osher', 'Amir']);
+  assert.equal(lockoutRouteCanBeRecommended({ name: 'Ben', eta: 45 }, { job_type: 'Car Key Made' }), true);
 });
