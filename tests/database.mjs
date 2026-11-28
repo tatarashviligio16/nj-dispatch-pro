@@ -134,6 +134,13 @@ try {
       update public.jobs set duplicate_review='CLEAR', status='ASSIGNED',
         technician_id=(select id from public.technicians where name='Other') where external_job_id='DEMO';`);
     assert.equal((await clean.query("select status from public.jobs where external_job_id='DEMO'")).rows[0].status,'ASSIGNED');
+    await clean.exec('reset role');
+    await clean.exec(await readFile(new URL(
+      '../supabase/migrations/20261128170000_ooa_cancellation.sql', import.meta.url), 'utf8'));
+    await clean.exec(`set role authenticated;
+      update public.jobs set status='CANCELLED', cancellation_reason='OOA' where external_job_id='DEMO';`);
+    assert.deepEqual((await clean.query("select status,cancellation_reason from public.jobs where external_job_id='DEMO'")).rows,
+      [{ status: 'CANCELLED', cancellation_reason: 'OOA' }]);
   } finally {
     await clean.close();
   }

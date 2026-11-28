@@ -993,7 +993,8 @@ function renderNewJob(container) {
 const cancellationReasons = [
   ['CX_NA', 'CX NA · Customer did not answer'],
   ['NO_HELP_NEEDED', 'Customer no longer needs help'],
-  ['OTHER_COMPANY', 'Customer called another company']
+  ['OTHER_COMPANY', 'Customer called another company'],
+  ['OOA', 'OOA · Out of Area']
 ];
 
 async function reopenCancelledJob(job) {

@@ -164,10 +164,10 @@ try {
   assert.equal(await job.getByRole('button', { name: 'Assign', exact: true }).count(), 0);
 
   await job.getByLabel('Job status').selectOption('CANCELLED');
-  await job.getByLabel('Cancellation reason').selectOption('NO_HELP_NEEDED');
+  await job.getByLabel('Cancellation reason').selectOption('OOA');
   await job.getByRole('button', { name: 'Update status' }).click();
   await page.getByText('Cancelled jobs (1)', { exact: true }).click();
-  await job.getByText('Cancellation reason: Customer no longer needs help').waitFor();
+  await job.getByText('Cancellation reason: OOA · Out of Area').waitFor();
   assert.equal(await page.getByText('Closed jobs (0)', { exact: true }).count(), 1);
   await job.getByRole('button', { name: 'Customer requested service again' }).click();
   await job.getByText('ASSIGNED · Ben').waitFor();
