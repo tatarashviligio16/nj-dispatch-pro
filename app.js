@@ -646,7 +646,7 @@ function createWhatsAppButton(job) {
     }
 
     btn.textContent = 'Copied successfully';
-    btn.style.background = '#16a34a';
+    btn.style.background = '#394940';
     btn.style.color = 'white';
 
     msg('WhatsApp message copied successfully');
@@ -669,7 +669,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
   panel.style.cssText =
     'margin-top:12px;padding:12px;' +
-    'border:1px solid #64748b;border-radius:10px;';
+    'border:1px solid #51564d;border-radius:10px;';
 
   const output = el('div');
 
@@ -692,7 +692,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
         ' | ' + destination.accuracy
       );
 
-      destinationLabel.style.color = '#22c55e';
+      destinationLabel.style.color = '#a6c5ae';
 
       output.append(destinationLabel);
 
@@ -702,7 +702,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
           'No verified technician routes available'
         );
 
-        warning.style.color = '#f59e0b';
+        warning.style.color = '#d0bd94';
         output.append(warning);
       }
 
@@ -712,7 +712,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
           'Some technicians were excluded. Ranking is incomplete.'
         );
 
-        warning.style.color = '#f59e0b';
+        warning.style.color = '#d0bd94';
         output.append(warning);
       }
 
@@ -721,10 +721,10 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
         card.style.cssText =
           'padding:12px;margin:8px 0;' +
-          'border:1px solid #64748b;border-radius:8px;';
+          'border:1px solid #51564d;border-radius:8px;';
 
         if (i === 0) {
-          card.style.borderColor = '#22c55e';
+          card.style.borderColor = '#a6c5ae';
         }
 
         const approximate =
@@ -764,8 +764,8 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
           source.style.color =
             location.source === 'LAST_COMPLETED_JOB'
-              ? '#22c55e'
-              : '#94a3b8';
+              ? '#a6c5ae'
+              : '#afb2a9';
 
           card.append(
             source,
@@ -796,7 +796,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
               'Approximate starting area — distance and ETA are estimates'
             );
 
-            warning.style.color = '#f59e0b';
+            warning.style.color = '#d0bd94';
             card.append(warning);
           }
         }
@@ -831,7 +831,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
       skipped.forEach(s => {
         const warning = el('p', 'Skipped: ' + s);
-        warning.style.color = '#f59e0b';
+        warning.style.color = '#d0bd94';
         output.append(warning);
       });
 
@@ -840,8 +840,8 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
       warning.style.cssText =
         'margin-top:12px;padding:14px;' +
-        'border:1px solid #f59e0b;' +
-        'border-radius:8px;color:#fbbf24;';
+        'border:1px solid #d0bd94;' +
+        'border-radius:8px;color:#e4d1ac;';
 
       warning.append(
         el('h3', 'Smart Dispatch could not calculate'),
@@ -856,6 +856,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
     }
   });
 
+  btn.classList.add('primary-action');
   panel.append(btn, output);
   return panel;
 }
@@ -1205,6 +1206,7 @@ function renderJob(container, j) {
   });
 
   if (!closed) {
+    assignButton.classList.add('primary-action');
     assignButton.disabled = !eligible.length || j.status !== 'NEW';
     ts.disabled = assignButton.disabled;
     const assignment = el('div');
@@ -1301,13 +1303,13 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .green-group .group-heading {
-    background:#173c2b;
-    color:#86efac;
+    background:#2c3930;
+    color:#bbd5bf;
   }
 
   .jersey-board .yellow-group .group-heading {
-    background:#3d341b;
-    color:#fde68a;
+    background:#393329;
+    color:#e4d1ac;
   }
 
   .jersey-board .group-description {
@@ -1320,26 +1322,22 @@ jerseyStyles.textContent = `
   .jersey-board .tech-card {
     padding:14px;
     margin-bottom:10px;
-    border:1px solid #334155;
+    border:1px solid #383b36;
     border-radius:10px;
     min-width:0;
     transition:background-color .2s ease,border-color .2s ease;
   }
 
   .jersey-board .tech-card.green {
-    background:#14251f;
-    border-color:#294b38;
-    border-left:4px solid #4ade80;
+    border-left:3px solid #778f7c;
   }
 
   .jersey-board .tech-card.yellow {
-    background:#28251c;
-    border-color:#51472a;
-    border-left:4px solid #facc15;
+    border-left:3px solid #a29170;
   }
 
   .jersey-board .tech-card.other {
-    background:#141e2e;
+    background:#212320;
   }
 
   .jersey-board .tech-card-header {
@@ -1357,16 +1355,16 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .green .tech-name {
-    color:#86efac;
+    color:var(--text);
   }
 
   .jersey-board .yellow .tech-name {
-    color:#fde68a;
+    color:var(--text);
   }
 
   .jersey-board .tech-address {
-    background:#101827;
-    color:#e2e8f0;
+    background:#191b19;
+    color:#f2f1ed;
     border-radius:7px;
     font-size:13px;
     margin:5px 0;
@@ -1376,13 +1374,13 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .tech-special {
-    color:#86efac;
+    color:#bbd5bf;
     font-size:12px;
     margin:5px 0 9px;
   }
 
   .jersey-board .tech-meta {
-    color:#94a3b8;
+    color:#afb2a9;
     font-size:11px;
     line-height:1.6;
   }
@@ -1395,23 +1393,23 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .status-available {
-    color:#86efac;
-    background:#14532d;
+    color:#bbd5bf;
+    background:#304338;
   }
 
   .jersey-board .status-busy {
-    color:#93c5fd;
-    background:#1e3a5f;
+    color:#ccd9e5;
+    background:#303942;
   }
 
   .jersey-board .status-off {
-    color:#fca5a5;
-    background:#482525;
+    color:#dfb4ae;
+    background:#3b3431;
   }
 
   .jersey-board .status-pending {
-    color:#fde68a;
-    background:#493b1c;
+    color:#e4d1ac;
+    background:#393329;
   }
 
   .jersey-board details {
@@ -1422,7 +1420,7 @@ jerseyStyles.textContent = `
 
   .jersey-board summary {
     cursor:pointer;
-    color:#94a3b8;
+    color:#afb2a9;
     font-size:12px;
   }
 
@@ -1445,44 +1443,12 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .tech-card.unavailable {
-    background:#391b20 !important;
-    border:1px solid #7f1d1d !important;
-    border-left:4px solid #ef4444 !important;
-  }
-
-  .jersey-board .tech-card.unavailable .tech-name {
-    color:#f87171 !important;
+    border-left-color:#6b7268;
   }
 
   .jersey-board .tech-card.unavailable .tech-status {
-    color:#fecaca !important;
-    background:#7f1d1d !important;
-  }
-
-  .jersey-board .tech-card.unavailable .tech-address {
-    background:#2b151a !important;
-    color:#fecaca !important;
-  }
-
-  .jersey-board .tech-card.unavailable .tech-meta,
-  .jersey-board .tech-card.unavailable .tech-special,
-  .jersey-board .tech-card.unavailable summary {
-    color:#fca5a5 !important;
-  }
-
-  .jersey-board .tech-card.unavailable details {
-    border-top-color:#7f1d1d !important;
-  }
-
-  .jersey-board .tech-card.unavailable label {
-    color:#fecaca;
-  }
-
-  .jersey-board .tech-card.unavailable input,
-  .jersey-board .tech-card.unavailable select {
-    background:#2b151a;
-    border-color:#7f1d1d;
-    color:#fecaca;
+    color:#d2c4bf;
+    background:#3b3431;
   }
 
   @media(max-width:700px) {

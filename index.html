@@ -3,24 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b101b">
+<meta name="theme-color" content="#151615">
 
 <title>NJ Dispatch Pro</title>
 
 <style>
 
 :root {
-  --bg: #0b101b;
-  --sidebar: #101725;
-  --panel: #141e2e;
-  --input: #0e1624;
-  --border: #263449;
-  --text: #edf2fa;
-  --muted: #8e9db3;
-  --blue: #3b82f6;
-  --green: #4ade80;
-  --yellow: #facc15;
-  --red: #f87171;
+  --bg: #151615;
+  --sidebar: #1a1c1a;
+  --panel: #212320;
+  --input: #191b19;
+  --border: #383b36;
+  --text: #f2f1ed;
+  --muted: #afb2a9;
+  --blue: #a5baaa;
+  --green: #a6c5ae;
+  --yellow: #d0bd94;
+  --red: #d9aaa5;
 }
 
 * {
@@ -95,7 +95,7 @@ p {
 .brand-logo {
   width: 42px;
   height: 42px;
-  background: #2563eb;
+  background: #394940;
   border-radius: 11px;
   display: grid;
   place-items: center;
@@ -163,7 +163,7 @@ nav button {
   gap: 12px;
   width: 100%;
   background: transparent;
-  color: #aab8cc;
+  color: #c6c8c0;
   border: 1px solid transparent;
   text-align: left;
   padding: 13px 12px;
@@ -171,14 +171,14 @@ nav button {
 }
 
 nav button:hover {
-  background: #1c293d;
+  background: #272a26;
   color: white;
 }
 
 nav button.active {
-  background: #1b3050;
-  color: #93c5fd;
-  border-color: #294976;
+  background: #2c352e;
+  color: #c5d7c7;
+  border-color: #4a584d;
 }
 
 .nav-icon {
@@ -216,9 +216,9 @@ nav button.active {
 }
 
 .workspace-tag {
-  color: #93c5fd;
-  border: 1px solid #294976;
-  background: #172944;
+  color: #c5d7c7;
+  border: 1px solid #4a584d;
+  background: #262e28;
   padding: 8px 12px;
   border-radius: 8px;
   font-size: 11px;
@@ -245,7 +245,7 @@ article {
 }
 
 article:hover {
-  border-color: #40536e;
+  border-color: #51564d;
 }
 
 article h2 {
@@ -253,7 +253,7 @@ article h2 {
 }
 
 article p {
-  color: #b8c6da;
+  color: #c8cbc2;
   margin-bottom: 8px;
 }
 
@@ -264,11 +264,11 @@ article > select {
 
 .job-review {
   margin-top: 16px;
-  background: #101a29;
+  background: #242723;
 }
 
 .smart-dispatch {
-  background: #101a29;
+  background: #242723;
   margin-bottom: 0;
 }
 
@@ -292,7 +292,7 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px #3b82f61a;
+  box-shadow: 0 0 0 3px #a5baaa22;
 }
 
 textarea {
@@ -317,16 +317,27 @@ label select {
 }
 
 button {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: white;
+  background: #2d302b;
+  border-color: #454943;
+  color: var(--text);
   cursor: pointer;
   font-weight: 550;
   transition: background .15s;
 }
 
 button:hover {
-  background: #3475f4;
+  background: #3a4038;
+}
+
+button.primary-action,
+#auth button[type="submit"] {
+  background: #394940;
+  border-color: #596c5e;
+}
+
+button.primary-action:hover,
+#auth button[type="submit"]:hover {
+  background: #46594c;
 }
 
 button:disabled {
@@ -335,11 +346,11 @@ button:disabled {
 }
 
 #logout {
-  color: #fca5a5;
+  color: #dfb4ae;
 }
 
 #logout:hover {
-  background: #44232b;
+  background: #3d2c29;
 }
 
 /* JERSEY PASS BOARD */
@@ -367,15 +378,15 @@ button:disabled {
 }
 
 .green-group .group-heading {
-  background: #173c2b;
-  color: #86efac;
-  border: 1px solid #285b40;
+  background: #2c3930;
+  color: #bbd5bf;
+  border: 1px solid #465b4c;
 }
 
 .yellow-group .group-heading {
-  background: #3d341b;
-  color: #fde68a;
-  border: 1px solid #635229;
+  background: #393329;
+  color: #e4d1ac;
+  border: 1px solid #554a37;
 }
 
 .tech-card {
@@ -424,8 +435,8 @@ button:disabled {
 }
 
 .tech-special {
-  color: #86efac;
-  background: #173c2b;
+  color: #bbd5bf;
+  background: #2c3930;
   padding: 6px 9px;
   border-radius: 6px;
   font-size: 11px;
@@ -463,7 +474,7 @@ button:disabled {
 
 .rule-office {
   background: #382e18;
-  color: #fde68a;
+  color: #e4d1ac;
   border: 1px solid #715d2d;
   border-radius: 8px;
   padding: 12px;
@@ -472,7 +483,7 @@ button:disabled {
 
 .rule-dealer {
   background: #3c2029;
-  color: #fca5a5;
+  color: #dfb4ae;
   border: 1px solid #743440;
   border-radius: 8px;
   padding: 12px;
@@ -480,9 +491,9 @@ button:disabled {
 }
 
 .rule-approved {
-  background: #173c2b;
-  color: #86efac;
-  border: 1px solid #285b40;
+  background: #2c3930;
+  color: #bbd5bf;
+  border: 1px solid #465b4c;
   border-radius: 8px;
   padding: 12px;
   margin: 10px 0;
@@ -545,11 +556,11 @@ button:disabled {
   right: 24px;
   bottom: 24px;
   max-width: min(420px, calc(100vw - 48px));
-  background: #1c2c42;
-  border: 1px solid #40536e;
+  background: #2a302a;
+  border: 1px solid #51564d;
   padding: 14px 18px;
   border-radius: 10px;
-  color: #edf2fa;
+  color: #f2f1ed;
   box-shadow: 0 12px 35px #0005;
   z-index: 1000;
   margin: 0;
@@ -667,25 +678,25 @@ button:disabled {
 }
 
 .job-card[data-status="ASSIGNED"] .job-state {
-  color: #bfdbfe;
-  background: #1e3a5f;
+  color: #ccd9e5;
+  background: #303942;
 }
 
 .job-card[data-status="ACCEPTED"] .job-state,
 .job-card[data-status="COMPLETED"] .job-state {
-  color: #bbf7d0;
-  background: #173c2b;
+  color: #c4dcc9;
+  background: #2c3930;
 }
 
 .job-card[data-status="NO_ANSWER"] .job-state,
 .job-card[data-status="ON_HOLD"] .job-state {
-  color: #fde68a;
-  background: #3d341b;
+  color: #e4d1ac;
+  background: #393329;
 }
 
 .job-card[data-status="CANCELLED"] .job-state {
-  color: #fecaca;
-  background: #47282d;
+  color: #e5b9b3;
+  background: #3c2e2e;
 }
 
 .job-controls label select {
@@ -700,12 +711,12 @@ button:disabled {
 
 
 :focus-visible {
-  outline: 2px solid #93c5fd;
+  outline: 2px solid #c5d7c7;
   outline-offset: 3px;
 }
 
 .job-card {
-  border-inline-start: 3px solid #395478;
+  border-inline-start: 3px solid #444b43;
   overflow-wrap: anywhere;
 }
 
@@ -728,23 +739,23 @@ button:disabled {
 }
 
 .job-card header p {
-  color: #b8c6da;
+  color: #c8cbc2;
 }
 
 .job-card .job-state,
 .urgency {
   display: inline-block;
-  background: #1f3049;
+  background: #313630;
   padding: 5px 9px;
   border-radius: 6px;
-  color: #dceaff;
+  color: #e1e9df;
   font-size: 12px;
   font-weight: 650;
 }
 
 .urgency {
-  background: #3d341b;
-  color: #fde68a;
+  background: #393329;
+  color: #e4d1ac;
   margin-bottom: 8px;
 }
 
@@ -763,7 +774,7 @@ button:disabled {
 }
 
 .job-card a {
-  color: #93c5fd;
+  color: #c5d7c7;
   display: inline-block;
   margin: 8px;
 }
@@ -800,7 +811,7 @@ button:disabled {
 
 .report-table thead,
 .report-table tbody tr:first-child {
-  background: #1f3049;
+  background: #313630;
 }
 
 @media (max-width: 550px) {
