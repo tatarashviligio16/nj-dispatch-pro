@@ -312,3 +312,21 @@ test('handoff address matching handles street suffixes without matching an entir
     rosterAddressKey('2 Berkeley Ter Irvington, NJ 07111'));
   assert.notEqual(rosterAddressKey('Irvington NJ 07111'), rosterAddressKey('2 Berkeley Ter Irvington, NJ 07111'));
 });
+
+test('Orange ZIP 07050 accepts City of Orange with or without a street comma', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/auth/v1/')) {
+      return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    }
+    assert.match(new URL(url).searchParams.get('address'), /, Orange, NJ 07050$/);
+    return Response.json({ result: { addressMatches: [
+      { coordinates: { x: -74.23, y: 40.77 }, matchedAddress: '164 S MAIN ST, ORANGE, NJ 07050',
+        addressComponents: { city: 'ORANGE', state: 'NJ', zip: '07050' } }
+    ] } });
+  });
+  for (const separator of [' ', ', ']) {
+    const address = '164 South Main Street' + separator + 'City of Orange, NJ 07050';
+    const response = await geocode({ request: post({ address }), env: { ...env, ORS_API_KEY: '' } });
+    assert.equal((await response.json()).verification_status, 'VERIFIED');
+  }
+});

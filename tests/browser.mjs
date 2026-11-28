@@ -274,20 +274,9 @@ try {
   assert.match(await page.locator('.job-feed article').first().getByRole('heading', { level: 2 }).textContent(),
     /ASK-COMPANY-FIRST/);
 
-  await page.getByText('Shift handoff', { exact: true }).click();
-  const handoff = page.locator('.shift-handoff');
-  await handoff.getByPlaceholder('Paste handoff message (optional)').fill([
-    'American Services', 'Job ID: HANDOFF-1',
-    'Address: 20 Main Street, Newark, NJ 07102', 'Job Type: Car Lockout'
-  ].join('\n'));
-  await handoff.getByRole('button', { name: 'Review handoff job' }).click();
-  await handoff.getByLabel('Previous shift technician').selectOption('efi');
-  await handoff.getByLabel('Handoff status').selectOption('ON_THE_WAY');
-  await handoff.getByRole('button', { name: 'Save handoff job' }).click();
-  const carried = page.locator('article').filter({ hasText: 'HANDOFF-1' });
-  await carried.getByText('ON_THE_WAY · Efi').waitFor();
-  await carried.getByText('Previous shift handoff', { exact: true }).waitFor();
-
+  assert.equal(await page.getByText('Shift handoff', { exact: true }).count(), 0);
+  assert.deepEqual(await page.locator('#content > .job-feed, #content > .job-archives')
+    .evaluateAll(nodes => nodes.map(node => node.className)), ['job-feed', 'job-archives']);
   await page.locator('#logout').click();
   await page.getByRole('button', { name: 'Sign in' }).waitFor();
   assert.ok(await page.locator('#app').isHidden());

@@ -33,6 +33,11 @@ export async function onRequestPost({ request, env }) {
       )
       .replace(/[^a-z0-9]/g, "");
 
+  function cityKey(city, state, zip) {
+    const key = normalize(city);
+    return state === 'NJ' && zip === '07050' && key === 'cityoforange' ? 'orange' : key;
+  }
+
   async function lookupArea(city, state, zip) {
     const response = await fetch('https://api.zippopotam.us/us/' + zip, {
       signal: AbortSignal.timeout(6500)
@@ -168,6 +173,11 @@ export async function onRequestPost({ request, env }) {
         .trim();
     }
 
+    if (house && cityKey(city, state, zip) === 'orange' && normalize(city) === 'cityoforange') {
+      city = 'Orange';
+      clean = house + ' ' + street + ', Orange, NJ 07050';
+    }
+
     return {
       clean,
       house,
@@ -287,8 +297,7 @@ export async function onRequestPost({ request, env }) {
 
           const cityMatch = Boolean(
             input.city &&
-            normalize(input.city) ===
-              normalize(c.city)
+            cityKey(input.city, input.state, input.zip) === cityKey(c.city, input.state, input.zip)
           );
 
           const stateMatch = Boolean(
@@ -446,8 +455,7 @@ export async function onRequestPost({ request, env }) {
               p.localadmin,
               p.borough
             ].filter(Boolean).some(city =>
-              normalize(city) ===
-              normalize(input.city)
+              cityKey(city, input.state, input.zip) === cityKey(input.city, input.state, input.zip)
             )
           );
 

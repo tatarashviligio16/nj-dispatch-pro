@@ -221,7 +221,7 @@ function parse(raw) {
       /^\s*[^:]+,?\s+(?:NJ|NY|PA)\s+\d{5}/i.test(v)
     );
 
-    if (next) address += ' ' + next.trim();
+    if (next) address += (address.endsWith(',') ? ' ' : ', ') + next.trim();
   }
 
   return {
@@ -908,27 +908,27 @@ function createSmartDispatchPanel(job, technicianSelect = null) {
 
 /* NEW JOB FORM */
 
-function renderNewJob(container, handoff = false) {
+function renderNewJob(container) {
   const s = el('section');
   s.className = 'intake-panel';
-  s.append(el('h2', handoff ? 'Add a job from the previous shift' : 'New job'));
+  s.append(el('h2', 'New job'));
 
   const raw = el('textarea');
   raw.rows = 6;
-  raw.placeholder = handoff ? 'Paste handoff message (optional)' : 'Paste company message';
+  raw.placeholder = 'Paste company message';
   raw.setAttribute('aria-label', 'Company message');
 
   const reviewMessage = () => {
     const message = raw.value;
-    if (!handoff && !message.trim()) throw Error('Paste a company message first.');
+    if (!message.trim()) throw Error('Paste a company message first.');
     const p = parse(message);
 
     s.querySelector('.job-review')?.remove();
 
     const f = el('section');
     f.className = 'job-review';
-    const details = handoff ? f : el('details');
-    if (!handoff) details.append(el('summary', 'Edit job details'));
+    const details = el('details');
+    details.append(el('summary', 'Edit job details'));
 
     const co = select(
       [
@@ -956,8 +956,7 @@ function renderNewJob(container, handoff = false) {
 
     const companyLabel = el('label', 'Company ');
     companyLabel.append(co);
-    if (handoff) f.prepend(companyLabel);
-    else details.insertBefore(companyLabel, details.children[1]);
+    details.insertBefore(companyLabel, details.children[1]);
 
     fields.quoted_price = field(details, 'Quoted price', p.price);
     fields.dispatch_notes = field(details, 'Notes', p.notes);
@@ -966,9 +965,7 @@ function renderNewJob(container, handoff = false) {
       !co.value && 'Company',
       !p.id && 'Job ID',
       !p.address && 'Address',
-      !p.type && 'Service',
-      handoff && !p.name && 'Customer',
-      handoff && !p.phone && 'Phone'
+      !p.type && 'Service'
     ].filter(Boolean);
 
     if (missing.length) {
@@ -984,43 +981,27 @@ function renderNewJob(container, handoff = false) {
     showAddressNotice();
     f.append(addressNotice);
 
-    const handoffTech = handoff ? select([['', 'Select technician'], ...techs
-      .filter(t => t.active).map(t => [t.id, t.name])], '') : null;
-    const handoffStatus = handoff ? select([
-      ['ASSIGNED', 'Assigned · waiting for K'], ['ACCEPTED', 'Accepted'],
-      ['ON_THE_WAY', 'On the way'], ['IN_PROGRESS', 'Working at the job']
-    ], 'ACCEPTED') : null;
-    if (handoff) {
-      const techLabel = el('label', 'Previous shift technician ');
-      const statusLabel = el('label', 'Handoff status ');
-      techLabel.append(handoffTech);
-      statusLabel.append(handoffStatus);
-      f.append(techLabel, statusLabel);
-    }
-
-    if (!handoff) {
-      const estimates = el('div');
-      const showEstimates = () => {
-        const draft = {
-          address: fields.address.value.trim(),
-          job_type: fields.job_type.value.trim(),
-          car_model: fields.car_model.value.trim()
-        };
-        if (!draft.address || !draft.job_type) {
-          estimates.replaceChildren(el('p', 'Enter an address and service to find technicians.'));
-          return;
-        }
-        estimates.replaceChildren(createSmartDispatchPanel(draft));
+    const estimates = el('div');
+    const showEstimates = () => {
+      const draft = {
+        address: fields.address.value.trim(),
+        job_type: fields.job_type.value.trim(),
+        car_model: fields.car_model.value.trim()
       };
-      details.open = missing.length > 0;
-      f.append(estimates, details);
-      for (const input of [fields.address, fields.job_type, fields.car_model]) {
-        input.addEventListener('change', showEstimates);
+      if (!draft.address || !draft.job_type) {
+        estimates.replaceChildren(el('p', 'Enter an address and service to find technicians.'));
+        return;
       }
-      showEstimates();
+      estimates.replaceChildren(createSmartDispatchPanel(draft));
+    };
+    details.open = missing.length > 0;
+    f.append(estimates, details);
+    for (const input of [fields.address, fields.job_type, fields.car_model]) {
+      input.addEventListener('change', showEstimates);
     }
+    showEstimates();
 
-    f.append(button(handoff ? 'Save handoff job' : 'Save new job', async () => {
+    f.append(button('Save new job', async () => {
       const j = Object.fromEntries(
         Object.entries(fields).map(([k, v]) => [
           k,
@@ -1047,51 +1028,21 @@ function renderNewJob(container, handoff = false) {
       if (dispatchRule(j)?.code === 'HOLD') j.status = 'ON_HOLD';
       j.duplicate_review = 'PENDING';
 
-      if (handoff) {
-        if (!handoffTech.value) throw Error('Select the technician who already has this job.');
-        const matches = duplicateCandidates(j, await loadJobs());
-        if (matches.length && !confirm('Possible duplicate: ' +
-            matches.map(match => match.external_job_id).join(', ') + '. Save as a distinct job?')) return;
-        check(await db.rpc('import_shift_handoff', {
-          job_data: j, assigned_technician: handoffTech.value, handoff_status: handoffStatus.value
-        }));
-      } else {
-        check(await db.from('jobs').insert(j));
-      }
-
+      check(await db.from('jobs').insert(j));
       await load();
-      msg(handoff ? 'Handoff job saved' : 'New job saved successfully');
+      msg('New job saved successfully');
     }));
 
     s.append(f);
   };
 
-  s.append(raw, button(handoff ? 'Review handoff job' : 'Find technicians', reviewMessage));
-  if (!handoff) {
-    raw.addEventListener('input', () => s.querySelector('.job-review')?.remove());
-    raw.addEventListener('paste', () => setTimeout(() => {
-      if (raw.isConnected && raw.value.trim() && !s.querySelector('.job-review')) reviewMessage();
-    }, 0));
-  }
+  s.append(raw, button('Find technicians', reviewMessage));
+  raw.addEventListener('input', () => s.querySelector('.job-review')?.remove());
+  raw.addEventListener('paste', () => setTimeout(() => {
+    if (raw.isConnected && raw.value.trim() && !s.querySelector('.job-review')) reviewMessage();
+  }, 0));
 
   container.append(s);
-}
-
-function renderShiftHandoff(container) {
-  const panel = el('details');
-  panel.className = 'shift-handoff';
-  panel.append(el('summary', 'Shift handoff'));
-  const list = el('ul');
-  const ongoing = jobs.filter(job => job.technician_id && active.includes(job.status));
-  for (const job of ongoing) {
-    const technician = techs.find(t => t.id === job.technician_id);
-    list.append(el('li', [technician?.name || 'Technician', job.external_job_id,
-      job.job_type, job.status, job.address].join(' · ')));
-  }
-  if (ongoing.length) panel.append(list);
-  else panel.append(el('p', 'No technician has an active job on the board.'));
-  renderNewJob(panel, true);
-  container.append(panel);
 }
 
 /* JOB CARDS */
@@ -2462,7 +2413,6 @@ function render() {
   c.replaceChildren();
 
   if (tab === 'jobs') {
-    renderShiftHandoff(c);
     renderNewJob(c);
 
     const open = jobs.filter(job => !terminalStatuses.includes(job.status));
@@ -2485,14 +2435,13 @@ function render() {
       });
       archives.append(history);
     }
-    c.append(archives);
     const feed = el('section');
     feed.className = 'job-feed';
     const heading = el('h2', 'Open jobs (' + open.length + ')');
     feed.append(heading);
     if (!open.length) feed.append(el('p', 'No open jobs'));
     for (const job of open) renderJob(feed, job);
-    c.append(feed);
+    c.append(feed, archives);
 
   } else if (tab === 'roster') {
     renderRoster(c);
