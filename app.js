@@ -1461,7 +1461,7 @@ jerseyStyles.textContent = `
   .jersey-board {
     display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:12px;
+    gap:8px;
     align-items:start;
   }
 
@@ -1471,8 +1471,8 @@ jerseyStyles.textContent = `
 
   .jersey-board .group-heading {
     display:block;
-    padding:10px;
-    margin-bottom:8px;
+    padding:7px;
+    margin-bottom:5px;
     border-radius:10px;
     font-size:16px;
     font-weight:700;
@@ -1496,8 +1496,8 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .tech-card {
-    padding:10px;
-    margin-bottom:7px;
+    padding:7px;
+    margin-bottom:5px;
     border:1px solid #334155;
     border-radius:10px;
     min-width:0;
@@ -1526,7 +1526,7 @@ jerseyStyles.textContent = `
     justify-content:space-between;
     gap:8px;
     flex-wrap:wrap;
-    margin-bottom:10px;
+    margin-bottom:4px;
   }
 
   .jersey-board .tech-name {
@@ -1556,13 +1556,13 @@ jerseyStyles.textContent = `
   .jersey-board .tech-special {
     color:#86efac;
     font-size:12px;
-    margin:5px 0 9px;
+    margin:2px 0 4px;
   }
 
   .jersey-board .tech-meta {
     color:#94a3b8;
     font-size:11px;
-    line-height:1.6;
+    line-height:1.35;
   }
 
   .jersey-board .tech-status {
@@ -1593,9 +1593,9 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board details {
-    margin-top:10px;
+    margin-top:5px;
     border-top:1px solid #ffffff15;
-    padding-top:9px;
+    padding-top:4px;
   }
 
   .jersey-board summary {
@@ -1606,7 +1606,7 @@ jerseyStyles.textContent = `
 
   .jersey-board label {
     display:block;
-    margin:8px 0;
+    margin:4px 0;
     font-size:12px;
   }
 
@@ -1614,7 +1614,7 @@ jerseyStyles.textContent = `
   .jersey-board select {
     width:100%;
     font-size:12px;
-    padding:8px;
+    padding:4px 6px;
   }
 
   .jersey-board button {
@@ -1664,8 +1664,27 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .current-jobs {
-    padding:8px;
-    margin:6px 0;
+    padding:5px;
+    margin:4px 0;
+  }
+
+  .jersey-board .tech-work-status {
+    display:flex;
+    align-items:center;
+    gap:6px;
+  }
+
+  .jersey-board .tech-work-status select {
+    flex:1;
+    margin:0;
+    min-width:0;
+  }
+
+  .jersey-board .tech-locations {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));
+    gap:6px;
+    margin:4px 0;
   }
 
   .jersey-board .current-jobs li + li {
@@ -1992,6 +2011,7 @@ function jerseyGroupBoard(container, createCard) {
 
 function createQuickStatus(t, r) {
   const label = el('label', 'Work status');
+  label.className = 'tech-work-status';
 
   const originalStatus = normalizedRosterStatus(
     loadedDate === date() ? r : null
@@ -2081,11 +2101,16 @@ function jerseyRosterCard(t, type, name) {
   const startingAddress = r?.start_location || t.base_location;
   const handoffStops = r?.handoff_stops || [];
 
+  const locations = el('div');
+  locations.className = 'tech-locations';
   if (startingAddress) {
-    card.append(meta('STARTING POINT'), addressBox(startingAddress));
+    const start = el('div');
+    start.append(meta('STARTING POINT'), addressBox(startingAddress));
+    locations.append(start);
   }
+  const last = el('div');
 
-  card.append(
+  last.append(
     meta('LAST KNOWN LOCATION'),
     addressBox(
       location.address || 'No address available'
@@ -2097,7 +2122,7 @@ function jerseyRosterCard(t, type, name) {
   );
 
   if (location.at) {
-    card.append(
+    last.append(
       meta(
         'Updated: ' +
         new Date(location.at)
@@ -2109,6 +2134,9 @@ function jerseyRosterCard(t, type, name) {
       )
     );
   }
+
+  locations.append(last);
+  card.append(locations);
 
   const saveStops = async stops => {
     if (loadedDate !== date()) {
@@ -2152,12 +2180,12 @@ function jerseyRosterCard(t, type, name) {
   const jobAction = job => {
     const line = el('div');
     line.className = 'current-job-action';
-    const unassign = button('Unassign', async () => {
+    const unassign = button('Remove', async () => {
       if (!confirm('Return job ' + job.external_job_id + ' to Open jobs without a technician?')) return;
       await setJobStatus(job, 'NEW');
       msg('Job ' + job.external_job_id + ' is ready to reassign.');
     });
-    unassign.setAttribute('aria-label', 'Unassign job ' + job.external_job_id);
+    unassign.setAttribute('aria-label', 'Remove job ' + job.external_job_id);
     line.append(meta(job.external_job_id + ' · ' + job.job_type + ' · ' + job.status), unassign);
     return line;
   };
