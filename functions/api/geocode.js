@@ -40,13 +40,22 @@ export async function onRequestPost({ request, env }) {
     if (response.status === 404) return json({ error: 'Technician ZIP code not found' }, 404);
     if (!response.ok) return json({ error: 'Technician ZIP lookup unavailable' }, 502);
     const data = await response.json();
-    const choices = (data.places || []).filter(place =>
-      normalize(place['place name']) === normalize(city) &&
-      (!state || place['state abbreviation'] === state) &&
-      ['NJ', 'NY', 'PA', 'CT', 'DE'].includes(place['state abbreviation']) &&
-      place.longitude && place.latitude &&
-      validCoordinates(Number(place.longitude), Number(place.latitude))
-    );
+    const cityKey = normalize(city);
+    const manhattanAliases = ['newyork', 'newyorkcity', 'manhattan'];
+    const matching = (data.places || []).filter(place => {
+      const placeKey = normalize(place['place name']);
+      const aliasesMatch = place['state abbreviation'] === 'NY' &&
+        manhattanAliases.includes(cityKey) && manhattanAliases.includes(placeKey);
+      return (placeKey === cityKey || aliasesMatch) &&
+        (!state || place['state abbreviation'] === state) &&
+        ['NJ', 'NY', 'PA', 'CT', 'DE'].includes(place['state abbreviation']) &&
+        place.longitude && place.latitude &&
+        validCoordinates(Number(place.longitude), Number(place.latitude));
+    });
+    const exactCity = matching.filter(place => normalize(place['place name']) === cityKey);
+    const choices = [...new Map((exactCity.length ? exactCity : matching).map(place =>
+      [place['state abbreviation'] + ':' + Number(place.longitude) + ',' + Number(place.latitude), place]
+    )).values()];
     if (data['post code'] !== zip || choices.length !== 1) {
       return json({ error: 'Technician city and ZIP could not be verified' }, 404);
     }

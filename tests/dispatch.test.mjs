@@ -276,3 +276,17 @@ test('numbered addresses without a street-city comma still require the correct c
   const mismatch = await geocode({ request: post({ address: '4 Berkeley Terrace Irvington, NJ 07111' }), env: censusEnv });
   assert.equal((await mismatch.json()).verification_status, 'UNVERIFIED');
 });
+
+test('Manhattan ZIP accepts New York aliases without accepting a conflicting state or city', async t => {
+  t.mock.method(globalThis, 'fetch', async url => String(url).includes('/auth/v1/')
+    ? Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } })
+    : Response.json({ 'post code': '10021', places: [
+      { 'place name': 'New York City', 'state abbreviation': 'NY', longitude: '-73.958', latitude: '40.768' },
+      { 'place name': 'Manhattan', 'state abbreviation': 'NY', longitude: '-73.958', latitude: '40.768' }
+    ] }));
+  const request = address => geocode({ request: post({ address, allowArea: true }), env });
+  const valid = await request('New York NY 10021');
+  assert.equal((await valid.json()).area_match, true);
+  assert.equal((await request('New York NJ 10021')).status, 404);
+  assert.equal((await request('Brooklyn NY 10021')).status, 404);
+});
