@@ -803,7 +803,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
           if (location.completed_at) {
             card.append(
-              el('p', 'Completed: ' +
+              el('p', (location.source === 'LAST_COMPLETED_JOB' ? 'Completed: ' : 'Updated: ') +
                 new Date(location.completed_at)
                   .toLocaleString('en-US', {
                     timeZone: 'America/New_York'
