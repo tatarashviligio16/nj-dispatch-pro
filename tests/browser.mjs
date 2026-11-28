@@ -9,14 +9,16 @@ const mockClient = `
 const tables = {
   jobs: [],
   technicians: [{ id: 'ben', name: 'Ben', active: true, skills: ['Car Lockout'],
-    base_location: 'Lyndhurst 07071', whatsapp_phone: '19735550100' }],
+    base_location: 'Lyndhurst 07071', whatsapp_phone: '19735550100' },
+    { id: 'efi', name: 'Efi', active: true, skills: [], base_location: '10 Main St, Newark NJ 07102' }],
   companies: [{ id: 'co', name: 'American Services' }, { id: 'lucky', name: 'LUCKY LOCKSMITH LLC' },
     { id: 'yogev', name: 'Yogev 24/7 Locksmith' }],
   daily_roster: []
 };
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York',
   year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-tables.daily_roster.push({ technician_id: 'ben', work_date: today, status: 'WORKING' });
+tables.daily_roster.push({ technician_id: 'ben', work_date: today, status: 'WORKING' },
+  { technician_id: 'efi', work_date: today, status: 'WORKING' });
 window.fixture = tables;
 export function createClient() {
   const session = { access_token: 'fake', user: { app_metadata: { dispatch_role: 'dispatcher' } } };
@@ -78,7 +80,7 @@ const server = createServer(async (req, res) => {
               longitude: -74.1245, latitude: 40.8094, accuracy: 'APPROXIMATE', coordinate_accuracy: 'ZIP_CENTER' }] }
           : { success: true, exact_match: true, automatic_match: true, results: [{ address: '920 Broad St, Newark NJ 07102',
               longitude: -74.17, latitude: 40.73, accuracy: 'EXACT', requires_confirmation: false }] }
-        : { success: true, results: [{ id: 'ben', miles: 7, eta_minutes: fixtureEta }] };
+        : { success: true, results: [{ id: 'ben', miles: 7, eta_minutes: fixtureEta }, { id: 'efi', miles: 4, eta_minutes: 12 }] };
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     return;
   }
@@ -125,6 +127,12 @@ try {
   await job.getByRole('button', { name: /smart dispatch/i }).click();
   await job.getByText('Estimated arrival: 14 min').waitFor();
   await job.getByText('Matched address: Lyndhurst, NJ 07071').waitFor();
+  const comparison = job.locator('section').filter({
+    has: page.getByRole('heading', { name: 'Other online technicians · distance only' })
+  }).last();
+  await comparison.getByRole('heading', { name: 'Efi' }).waitFor();
+  await comparison.getByText('Distance: 4.00 miles · Driving ETA: 12 min').waitFor();
+  assert.equal(await comparison.getByRole('button', { name: 'Select technician' }).count(), 0);
   fixtureEta = 61;
   await job.getByRole('button', { name: /smart dispatch/i }).click();
   await job.getByText(/Out of Area. All eligible technicians/).waitFor();

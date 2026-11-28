@@ -256,13 +256,15 @@ function workload(id, excludeJobId = null) {
   ).length;
 }
 
-function eligibleTechnicians(job) {
+function onlineTechnicians() {
+  return techs.filter(t => technicianAvailable(t, roster.find(r => r.technician_id === t.id)));
+}
+
+function eligibleTechnicians(job, online = onlineTechnicians()) {
   if (blocksDispatch(job)) return [];
-  return techs.filter(t =>
-    (job.office_approved && job.office_technician_id
-      ? t.id === job.office_technician_id
-      : qualified(t, job)) &&
-    technicianAvailable(t, roster.find(r => r.technician_id === t.id))
+  return online.filter(t => job.office_approved && job.office_technician_id
+    ? t.id === job.office_technician_id
+    : qualified(t, job)
   ).sort((a, b) => workload(a.id, job.id) - workload(b.id, job.id));
 }
 
@@ -473,13 +475,12 @@ async function dispatchGeocode(
 /* SMART DISPATCH ENGINE */
 
 async function smartDispatch(job) {
-  const eligible = eligibleTechnicians(job);
+  const online = onlineTechnicians();
+  const eligibleIds = new Set(eligibleTechnicians(job, online).map(t => t.id));
 
-  if (!eligible.length) {
-    throw Error('No eligible technicians');
-  }
+  if (!online.length) throw Error('No online technicians');
 
-  if (eligible.length > 30) {
+  if (online.length > 30) {
     throw Error('Matrix supports up to 30 technicians');
   }
 
@@ -490,13 +491,16 @@ async function smartDispatch(job) {
 
   const technicians = [];
   const skipped = [];
+  const addSkipped = (t, reason) => skipped.push({
+    message: t.name + ': ' + reason, eligible: eligibleIds.has(t.id)
+  });
   const locationDetails = new Map();
 
-  for (const t of eligible) {
+  for (const t of online) {
     const locationInfo = getTechnicianLocation(t, job);
 
     if (!locationInfo.address) {
-      skipped.push(t.name + ': missing location');
+      addSkipped(t, 'missing location');
       continue;
     }
 
@@ -523,13 +527,14 @@ async function smartDispatch(job) {
       });
 
     } catch (e) {
-      skipped.push(t.name + ': ' + e.message);
+      addSkipped(t, e.message);
     }
   }
 
   if (!technicians.length) {
     return {
       results: [],
+      comparison: [],
       skipped,
       destination
     };
@@ -568,21 +573,20 @@ async function smartDispatch(job) {
         location: locationDetails.get(r.id)
       };
     });
-  const results = rankRoutes(routes, job);
+  const results = rankRoutes(routes.filter(route => eligibleIds.has(route.id)), job);
+  const comparison = routes.filter(route => !eligibleIds.has(route.id))
+    .sort((a, b) => a.eta_minutes - b.eta_minutes || a.name.localeCompare(b.name));
 
-  technicians.forEach(t => {
-    if (!results.some(r => r.id === t.id)) {
-      const name =
-        techs.find(x => x.id === t.id)?.name || t.id;
+  const routed = new Set(routes.map(route => route.id));
+  for (const t of online) {
+    if (routed.has(t.id) || !locationDetails.has(t.id)) continue;
+    const excluded = matrix.results?.find(route => route.id === t.id);
+    addSkipped(t, excluded?.reason === 'unverified_detour'
+      ? 'reported detour could not be verified'
+      : 'route unavailable');
+  }
 
-      const excluded = matrix.results?.find(route => route.id === t.id);
-      skipped.push(name + (excluded?.reason === 'unverified_detour'
-        ? ': reported detour could not be verified'
-        : ': route unavailable'));
-    }
-  });
-
-  return { results, skipped, destination };
+  return { results, comparison, skipped, destination };
 }
 
 /* WHATSAPP */
@@ -699,8 +703,8 @@ function createSmartDispatchPanel(job, technicianSelect) {
     );
 
     try {
-      const { results, skipped, destination } =
-        await smartDispatch(job);
+      const { results, comparison, skipped, destination } = await smartDispatch(job);
+      const skippedEligible = skipped.filter(route => route.eligible);
 
       output.replaceChildren();
 
@@ -714,11 +718,11 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
       output.append(destinationLabel);
 
-      if (allRoutesOutOfArea(results, skipped)) {
+      if (allRoutesOutOfArea(results, skippedEligible)) {
         const notice = el('p', 'OOA · Out of Area. All eligible technicians are over 60 driving minutes away.');
         notice.className = 'rule-office';
         output.append(notice);
-      } else if (skipped.length && results.length && results.every(route => isOutOfArea(route.eta_minutes))) {
+      } else if (skippedEligible.length && results.length && results.every(route => isOutOfArea(route.eta_minutes))) {
         const notice = el('p', 'Calculated routes are OOA. Job-level OOA is unconfirmed because some routes are missing.');
         notice.className = 'rule-office';
         output.append(notice);
@@ -727,17 +731,17 @@ function createSmartDispatchPanel(job, technicianSelect) {
       if (!results.length) {
         const warning = el(
           'p',
-          'No verified technician routes available'
+          'No verified routes for technicians eligible for this job'
         );
 
         warning.style.color = '#d0bd94';
         output.append(warning);
       }
 
-      if (skipped.length) {
+      if (skippedEligible.length) {
         const warning = el(
           'p',
-          'Some technicians were excluded. Ranking is incomplete.'
+          'Some eligible routes could not be calculated. Ranking is incomplete.'
         );
 
         warning.style.color = '#d0bd94';
@@ -856,8 +860,23 @@ function createSmartDispatchPanel(job, technicianSelect) {
         output.append(card);
       });
 
+      if (comparison.length) {
+        const other = el('section');
+        other.append(el('h3', 'Other online technicians · distance only'));
+        for (const route of comparison) {
+          const approximate = route.location.accuracy === 'APPROXIMATE' ? '~' : '';
+          other.append(
+            el('h4', route.name + (isOutOfArea(route.eta_minutes) ? ' · OOA' : '')),
+            el('p', 'Distance: ' + approximate + route.miles.toFixed(2) +
+              ' miles · Driving ETA: ' + approximate + route.eta_minutes + ' min'),
+            el('p', 'Starting location: ' + route.location.matched_address)
+          );
+        }
+        output.append(other);
+      }
+
       skipped.forEach(s => {
-        const warning = el('p', 'Skipped: ' + s);
+        const warning = el('p', 'Skipped: ' + s.message);
         warning.style.color = '#d0bd94';
         output.append(warning);
       });
@@ -1315,7 +1334,7 @@ function renderJob(container, j) {
         await load();
       }));
     }
-    if (eligible.length && j.status === 'NEW') a.append(createSmartDispatchPanel(j, ts));
+    if (j.status === 'NEW' && onlineTechnicians().length) a.append(createSmartDispatchPanel(j, ts));
   }
 
   container.append(a);
