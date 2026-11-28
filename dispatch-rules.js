@@ -73,6 +73,31 @@ export function technicianAvailable(technician, roster, now = new Date()) {
     (!roster.start_time || roster.start_time.slice(0, 5) <= localTime);
 }
 
+export function technicianRouteOrigin(technician, roster, jobs, excludedJobId, workDay = day()) {
+  const candidates = [];
+  const add = (address, source, at, jobId) => {
+    if (address?.trim() && Number.isFinite(Date.parse(at))) {
+      candidates.push({ address, source, at, job_id: jobId });
+    }
+  };
+  const todayRoster = roster?.work_date === workDay ? roster : null;
+  if (todayRoster) add(todayRoster.current_location, 'CONFIRMED_LOCATION', todayRoster.location_updated_at);
+  for (const job of jobs) {
+    if (job.id === excludedJobId || job.technician_id !== technician.id) continue;
+    if (job.status === 'COMPLETED' && Number.isFinite(Date.parse(job.completed_at)) &&
+        day(new Date(job.completed_at)) === workDay) {
+      add(job.address, 'LAST_COMPLETED_JOB', job.completed_at, job.external_job_id);
+    } else if (['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS'].includes(job.status)) {
+      add(job.address, job.status === 'ON_THE_WAY' ? 'EN_ROUTE_JOB' : 'ACTIVE_JOB',
+        job.location_event_at || job.assigned_at || job.created_at, job.external_job_id);
+    }
+  }
+  candidates.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return candidates[0] || (todayRoster?.start_location?.trim()
+    ? { address: todayRoster.start_location, source: 'MORNING_CHECK_IN' }
+    : { address: technician.base_location || '', source: 'BASE_LOCATION' });
+}
+
 export function rankRoutes(routes, job) {
   const kind = jobKind(job.job_type);
   const lockoutPriority = isUrgent(job) || kind === 'CAR_LOCK_CHANGE';

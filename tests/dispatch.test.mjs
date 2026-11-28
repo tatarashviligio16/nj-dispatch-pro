@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   blocksDispatch, confirmationDue, day, dispatchRule, duplicateCandidates, isUrgent,
-  qualified, rankRoutes, reportForDay, technicianAvailable, isOutOfArea, allRoutesOutOfArea
+  qualified, rankRoutes, reportForDay, technicianAvailable, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin
 } from '../dispatch-rules.js';
 import { onRequestPost as geocode } from '../functions/api/geocode.js';
 import { onRequestPost as matrix } from '../functions/api/matrix.js';
@@ -236,4 +236,23 @@ test('Car Ignition key is Green Tech work even if a Yellow tech has a general ke
   assert.ok(qualified({ name: 'Ben', skills: [] }, job));
   assert.equal(qualified({ name: 'Efi', skills: ['Car Key Made'] }, job), false);
   assert.equal(dispatchRule(job).code, 'ASK_OFFICE');
+});
+
+test('route origin follows a started job, preserves newer confirmed locations and skips cancelled jobs', () => {
+  const t = { id: 'benson', base_location: 'Base' };
+  const workDate = '2026-11-28';
+  const roster = { work_date: workDate, start_location: 'Closter' };
+  const assigned = { id: 'job', external_job_id: 'NJQ1P', technician_id: t.id,
+    address: 'East Orange', assigned_at: '2026-11-28T10:00:00Z' };
+  const origin = (status, r = roster, excluded = '') => technicianRouteOrigin(t, r,
+    [{ ...assigned, status, location_event_at: '2026-11-28T10:10:00Z' }], excluded, workDate);
+  assert.equal(origin('ACCEPTED').address, 'Closter');
+  assert.equal(origin('ON_THE_WAY').source, 'EN_ROUTE_JOB');
+  assert.equal(origin('IN_PROGRESS').address, 'East Orange');
+  assert.equal(origin('CANCELLED').address, 'Closter');
+  assert.equal(origin('IN_PROGRESS', roster, 'job').address, 'Closter');
+  assert.equal(origin('IN_PROGRESS', { ...roster, current_location: 'Newark',
+    location_updated_at: '2026-11-28T10:15:00Z' }).address, 'Newark');
+  assert.equal(origin('IN_PROGRESS', { ...roster, current_location: 'Newark',
+    location_updated_at: '2026-11-28T10:05:00Z' }).address, 'East Orange');
 });

@@ -164,6 +164,16 @@ try {
       technician_id=(select id from public.technicians where name=$1) where external_job_id='IGN-TEST'`, [name]);
     await assert.rejects(assignIgnition('Other'), /Car ignition keys are assigned to Green Techs/);
     await assignIgnition('Ben');
+    await clean.exec('reset role');
+    await clean.exec(await readFile(new URL(
+      '../supabase/migrations/20261128200000_track_dispatch_location_events.sql', import.meta.url), 'utf8'));
+    await clean.exec(`set role authenticated;
+      update public.jobs set status='ACCEPTED' where external_job_id='IGN-TEST';
+      update public.jobs set status='ON_THE_WAY' where external_job_id='IGN-TEST';`);
+    const locationEvent = (await clean.query("select location_event_at from public.jobs where external_job_id='IGN-TEST'")).rows[0].location_event_at;
+    assert.ok(locationEvent);
+    await clean.exec("update public.jobs set location_event_at=null where external_job_id='IGN-TEST'");
+    assert.deepEqual((await clean.query("select location_event_at from public.jobs where external_job_id='IGN-TEST'")).rows[0].location_event_at, locationEvent);
   } finally {
     await clean.close();
   }

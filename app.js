@@ -3,7 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   day as date, activeStatuses as active, terminalStatuses, jobKind, dispatchRule,
   blocksDispatch, isUrgent, qualified, technicianAvailable, rankRoutes,
-  confirmationDue, duplicateCandidates, reportForDay, isOutOfArea, allRoutesOutOfArea
+  confirmationDue, duplicateCandidates, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin
 } from './dispatch-rules.js';
 
 let db;
@@ -271,53 +271,14 @@ function eligibleTechnicians(job, online = onlineTechnicians()) {
 /* TECHNICIAN LOCATION */
 
 function getTechnicianLocation(technician, currentJob = {}) {
-  const r = roster.find(x =>
-    x.technician_id === technician.id
-  );
-
-  const completedJobs = jobs.filter(j =>
-    j.id !== currentJob.id &&
-    j.technician_id === technician.id &&
-    j.status === 'COMPLETED' &&
-    j.completed_at &&
-    Number.isFinite(Date.parse(j.completed_at)) &&
-    j.address &&
-    date(new Date(j.completed_at)) === date()
-  ).sort((a, b) =>
-    Date.parse(b.completed_at) -
-    Date.parse(a.completed_at)
-  );
-
-  if (r?.work_date === date() && r.current_location?.trim() && Date.parse(r.location_updated_at) >=
-      (Date.parse(completedJobs[0]?.completed_at) || 0)) {
-    return { address: r.current_location, source: 'CONFIRMED_LOCATION', completed_at: r.location_updated_at };
-  }
-
-  if (completedJobs.length) {
-    return {
-      address: completedJobs[0].address,
-      source: 'LAST_COMPLETED_JOB',
-      job_id: completedJobs[0].external_job_id,
-      completed_at: completedJobs[0].completed_at
-    };
-  }
-
-  if (r?.work_date === date() && r.start_location?.trim()) {
-    return {
-      address: r.start_location,
-      source: 'MORNING_CHECK_IN'
-    };
-  }
-
-  return {
-    address: technician.base_location || '',
-    source: 'BASE_LOCATION'
-  };
+  return technicianRouteOrigin(technician, roster.find(r => r.technician_id === technician.id), jobs, currentJob.id);
 }
 
 const sourceLabels = {
   CONFIRMED_LOCATION: 'Confirmed current location',
   LAST_COMPLETED_JOB: 'Last completed job',
+  EN_ROUTE_JOB: 'Expected location after the job in transit',
+  ACTIVE_JOB: 'Current job site',
   MORNING_CHECK_IN: 'Morning check-in',
   BASE_LOCATION: 'Base location'
 };
@@ -818,14 +779,14 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
           if (location.job_id) {
             card.append(
-              el('p', 'Previous job: ' + location.job_id)
+              el('p', (location.source === 'LAST_COMPLETED_JOB' ? 'Previous job: ' : 'Current job: ') + location.job_id)
             );
           }
 
-          if (location.completed_at) {
+          if (location.at) {
             card.append(
               el('p', (location.source === 'LAST_COMPLETED_JOB' ? 'Completed: ' : 'Updated: ') +
-                new Date(location.completed_at)
+                new Date(location.at)
                   .toLocaleString('en-US', {
                     timeZone: 'America/New_York'
                   }) + ' ET'
@@ -1994,11 +1955,11 @@ function jerseyRosterCard(t, type, name) {
     )
   );
 
-  if (location.completed_at) {
+  if (location.at) {
     card.append(
       meta(
         'Updated: ' +
-        new Date(location.completed_at)
+        new Date(location.at)
           .toLocaleTimeString('en-US', {
             timeZone: 'America/New_York',
             hour: '2-digit',
