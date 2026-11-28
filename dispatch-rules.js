@@ -62,11 +62,12 @@ export function requiredTechnicians(job) {
   return jobKind(job.job_type) === 'CAR_KEY' ? greenTechnicians : null;
 }
 
-export function qualified(technician, job) {
+export function qualified(technician, job, manual = false) {
   const kind = jobKind(job.job_type);
   const name = technician.name.trim().toLowerCase();
   const group = requiredTechnicians(job);
-  if (group) return group.includes(name);
+  if (group) return group.includes(name) ||
+    (manual && group === yellowTechnicians && greenTechnicians.includes(name));
   if (kind === 'REKEY') return rekeyTechnicians.includes(name);
   return !!kind && (greenTechnicians.includes(name) ||
     (technician.skills || []).some(skill => jobKind(skill) === kind));

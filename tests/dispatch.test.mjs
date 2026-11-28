@@ -414,3 +414,14 @@ test('all automotive keys are Green Tech work and all lockout variants are Yello
   }
   assert.equal(dispatchRule({ job_type: 'High Security Car Key', car_model: '2006 Volkswagen Jetta' }).code, 'ASK_OFFICE');
 });
+
+test('manual lockout assignment accepts Green Techs while car keys stay Green only', () => {
+  const green = { name: 'Osher' };
+  const yellow = { name: 'Benson' };
+  for (const job_type of ['Car Lockout', 'House Lockout', 'Bedroom Lockouts']) {
+    assert.equal(qualified(green, { job_type }), false);
+    assert.equal(qualified(green, { job_type }, true), true);
+    assert.equal(qualified(yellow, { job_type }), true);
+  }
+  assert.equal(qualified(yellow, { job_type: 'High Security Car Key' }, true), false);
+});

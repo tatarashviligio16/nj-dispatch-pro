@@ -256,11 +256,11 @@ function onlineTechnicians() {
   return techs.filter(t => technicianAvailable(t, roster.find(r => r.technician_id === t.id)));
 }
 
-function eligibleTechnicians(job, online = onlineTechnicians()) {
+function eligibleTechnicians(job, online = onlineTechnicians(), manual = true) {
   if (blocksDispatch(job)) return [];
   return online.filter(t => job.office_approved && job.office_technician_id
-    ? t.id === job.office_technician_id && (!requiredTechnicians(job) || qualified(t, job))
-    : qualified(t, job)
+    ? t.id === job.office_technician_id && (!requiredTechnicians(job) || qualified(t, job, manual))
+    : qualified(t, job, manual)
   ).sort((a, b) => workload(a.id, job.id) - workload(b.id, job.id));
 }
 
@@ -440,7 +440,8 @@ async function dispatchGeocode(address) {
 
 async function smartDispatch(job) {
   const online = onlineTechnicians();
-  const eligibleIds = new Set(eligibleTechnicians(job, online).map(t => t.id));
+  const eligibleIds = new Set(eligibleTechnicians(job, online, false).map(t => t.id));
+  const manualIds = new Set(eligibleTechnicians(job, online).map(t => t.id));
 
   if (!online.length) throw Error('No online technicians');
 
@@ -530,6 +531,7 @@ async function smartDispatch(job) {
   const eligibleRoutes = rankRoutes(routes.filter(route => eligibleIds.has(route.id)), job);
   const results = eligibleRoutes;
   const comparison = routes.filter(route => !eligibleIds.has(route.id))
+    .map(route => ({ ...route, canAssignManually: manualIds.has(route.id) }))
     .sort((a, b) => a.eta_minutes - b.eta_minutes || a.name.localeCompare(b.name));
 
   const routed = new Set(routes.map(route => route.id));
@@ -686,7 +688,7 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
       }
 
       if (allRoutesOutOfArea(eligibleRoutes, skippedEligible)) {
-        const notice = el('p', 'OOA · Out of Area. All eligible technicians are over 60 driving minutes away.');
+        const notice = el('p', 'OOA · Out of Area. All recommended technicians are over 60 driving minutes away.');
         notice.className = 'rule-office';
         output.append(notice);
       } else if (skippedEligible.length && eligibleRoutes.length && eligibleRoutes.every(route => isOutOfArea(route.eta_minutes))) {
@@ -861,6 +863,9 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
               ' miles · Driving ETA: ' + approximate + route.eta_minutes + ' min'),
             el('p', 'Starting location: ' + route.location.matched_address)
           );
+          if (route.canAssignManually) {
+            card.append(button('Assign to ' + route.name, () => chooseRoute(route)));
+          }
           other.append(card);
         }
         output.append(other);
@@ -1156,7 +1161,7 @@ function addJobDetails(card, job, rule) {
   if (rule?.code === 'ASK_OFFICE' && !job.technician_id) {
     const techLabel = el('label', 'Technician named by Office (optional) ');
     const officeTech = select([['', 'Office did not name a technician'], ...techs
-      .filter(t => t.active && (!requiredTechnicians(job) || qualified(t, job)))
+      .filter(t => t.active && (!requiredTechnicians(job) || qualified(t, job, true)))
       .map(t => [t.id, t.name])], job.office_technician_id || '');
     techLabel.append(officeTech);
     details.append(techLabel, button(job.office_approved ? 'Update Office instructions' : 'Record Office approval', async () => {
