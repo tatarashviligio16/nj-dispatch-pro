@@ -35,7 +35,9 @@ export async function onRequestPost({ request, env }) {
 
   function cityKey(city, state, zip) {
     const key = normalize(city);
-    return state === 'NJ' && zip === '07050' && key === 'cityoforange' ? 'orange' : key;
+    if (state === 'NJ' && zip === '07050' && key === 'cityoforange') return 'orange';
+    if (state === 'NJ' && zip === '07424' && key === 'woodlandpark') return 'littlefalls';
+    return key;
   }
 
   async function lookupArea(city, state, zip) {
@@ -45,19 +47,19 @@ export async function onRequestPost({ request, env }) {
     if (response.status === 404) return json({ error: 'Technician ZIP code not found' }, 404);
     if (!response.ok) return json({ error: 'Technician ZIP lookup unavailable' }, 502);
     const data = await response.json();
-    const cityKey = normalize(city);
+    const requestedCity = cityKey(city, state, zip);
     const manhattanAliases = ['newyork', 'newyorkcity', 'manhattan'];
     const matching = (data.places || []).filter(place => {
-      const placeKey = normalize(place['place name']);
+      const placeKey = cityKey(place['place name'], state, zip);
       const aliasesMatch = place['state abbreviation'] === 'NY' &&
-        manhattanAliases.includes(cityKey) && manhattanAliases.includes(placeKey);
-      return (placeKey === cityKey || aliasesMatch) &&
+        manhattanAliases.includes(requestedCity) && manhattanAliases.includes(placeKey);
+      return (placeKey === requestedCity || aliasesMatch) &&
         (!state || place['state abbreviation'] === state) &&
         ['NJ', 'NY', 'PA', 'CT', 'DE'].includes(place['state abbreviation']) &&
         place.longitude && place.latitude &&
         validCoordinates(Number(place.longitude), Number(place.latitude));
     });
-    const exactCity = matching.filter(place => normalize(place['place name']) === cityKey);
+    const exactCity = matching.filter(place => normalize(place['place name']) === normalize(city));
     const choices = [...new Map((exactCity.length ? exactCity : matching).map(place =>
       [place['state abbreviation'] + ':' + Number(place.longitude) + ',' + Number(place.latitude), place]
     )).values()];
@@ -560,6 +562,10 @@ export async function onRequestPost({ request, env }) {
       const street = await lookupStreet(input.street, input.city, input.state, input.zip)
         .catch(() => null);
       if (street?.ok) return street;
+      if (body.allowArea === true) {
+        const area = await lookupArea(input.city, input.state, input.zip).catch(() => null);
+        if (area?.ok) return area;
+      }
     }
 
     if (!results.length) {

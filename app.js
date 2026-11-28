@@ -719,6 +719,22 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
       }
 
       const previewButtons = [];
+      const chooseRoute = (route, control) => {
+        if (technicianSelect) {
+          if (!eligibleTechnicians(job).some(t => t.id === route.id)) {
+            throw Error('Technician is no longer eligible');
+          }
+          technicianSelect.value = route.id;
+          if (technicianSelect.value !== route.id) throw Error('Technician is no longer eligible');
+          msg(route.name + ' selected. Review and press Assign.');
+          return;
+        }
+        for (const item of previewButtons) {
+          item.setAttribute('aria-pressed', String(item === control));
+          item.style.outline = item === control ? '2px solid #a6c5ae' : '';
+        }
+        onChoose?.(route);
+      };
       results.forEach((r, i) => {
         const card = el(technicianSelect ? 'div' : 'button');
         card.className = 'route-technician';
@@ -748,13 +764,7 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
           eta.style.display = 'block';
           card.append(title, eta);
           previewButtons.push(card);
-          card.onclick = () => {
-            for (const item of previewButtons) {
-              item.setAttribute('aria-pressed', String(item === card));
-              item.style.outline = item === card ? '2px solid #a6c5ae' : '';
-            }
-            onChoose?.(r);
-          };
+          card.onclick = () => chooseRoute(r, card);
           output.append(card);
           return;
         }
@@ -831,33 +841,14 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
           el('p', 'Estimated location — not live GPS')
         );
 
-        card.append(button('Select technician', () => {
-          if (
-            !eligibleTechnicians(job).some(
-              t => t.id === r.id
-            )
-          ) {
-            throw Error('Technician is no longer eligible');
-          }
-
-          technicianSelect.value = r.id;
-
-          if (technicianSelect.value !== r.id) {
-            throw Error('Technician is no longer eligible');
-          }
-
-          msg(
-            r.name +
-            ' selected. Review and press Assign.'
-          );
-        }));
+        card.append(button('Select technician', () => chooseRoute(r)));
 
         output.append(card);
       });
 
       if (comparison.length) {
         const other = el('section');
-        other.append(el('h3', 'Other online technicians · distance only'));
+        other.append(el('h3', 'Other online technicians'));
         for (const route of comparison) {
           const card = el('div');
           card.className = 'route-technician route-comparison';
@@ -872,7 +863,15 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
               ' miles · Driving ETA: ' + approximate + route.eta_minutes + ' min'),
             el('p', 'Starting location: ' + route.location.matched_address)
           );
-          if (route.lockoutLimitExceeded) card.append(el('p', 'Green Tech · lockout arrival over 20 min'));
+          if (route.lockoutLimitExceeded) {
+            card.append(el('p', 'Green Tech · lockout arrival over 20 min'));
+            const selectRoute = button('Select ' + route.name, () => chooseRoute(route, selectRoute));
+            if (!technicianSelect) {
+              selectRoute.setAttribute('aria-pressed', 'false');
+              previewButtons.push(selectRoute);
+            }
+            card.append(selectRoute);
+          }
           other.append(card);
         }
         output.append(other);

@@ -378,3 +378,27 @@ test('combined geocoding distinguishes unnumbered streets from city and ZIP', as
   assert.equal((await run('Orange NJ 07050')).results[0].coordinate_accuracy, 'ZIP_CENTER');
   assert.equal((await run('Newark NJ 07050')).success, undefined);
 });
+
+test('Woodland Park and Little Falls share the 07424 lookup without matching another city', async t => {
+  let streetFound = true;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/auth/v1/')) return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    if (String(url).includes('arcgis.com')) return Response.json({ candidates: streetFound ? [{
+      address: 'Browertown Rd, Little Falls, New Jersey, 07424',
+      attributes: { Addr_type: 'StreetName', City: 'Little Falls', RegionAbbr: 'NJ', Postal: '07424' },
+      location: { x: -74.21, y: 40.89 }
+    }] : [] });
+    if (String(url).includes('zippopotam')) return Response.json({ 'post code': '07424', places: [{
+      'place name': 'Little Falls', 'state abbreviation': 'NJ', longitude: '-74.21', latitude: '40.89'
+    }] });
+    return Response.json({ result: { addressMatches: [] } });
+  });
+  const lookup = async city => (await geocode({ request: post({
+    address: '300 Browertown Road , ' + city + ', NJ, 07424',
+    allowStreet: true, allowArea: true, allowStreetFallback: true
+  }), env: { ...env, ORS_API_KEY: '' } })).json();
+  assert.equal((await lookup('Woodland Park')).results[0].coordinate_accuracy, 'STREET_CENTER');
+  streetFound = false;
+  assert.equal((await lookup('Woodland Park')).results[0].coordinate_accuracy, 'ZIP_CENTER');
+  assert.equal((await lookup('Newark')).success, undefined);
+});
