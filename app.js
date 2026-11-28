@@ -662,7 +662,7 @@ function routeTechGroup(name) {
   return groups.find(group => group.names.some(tech => tech.toLowerCase() === name.trim().toLowerCase()))?.type || '';
 }
 
-function createSmartDispatchPanel(job, technicianSelect = null) {
+function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null) {
   const panel = el('section');
   panel.className = 'smart-dispatch';
 
@@ -674,6 +674,7 @@ function createSmartDispatchPanel(job, technicianSelect = null) {
 
   const btn = button(technicianSelect ? 'Smart Dispatch' : 'Refresh estimates', async () => {
     btn.disabled = true;
+    onChoose?.(null);
 
     output.replaceChildren(
       el('p', 'Calculating routes...')
@@ -730,8 +731,9 @@ function createSmartDispatchPanel(job, technicianSelect = null) {
         output.append(warning);
       }
 
+      const previewButtons = [];
       results.forEach((r, i) => {
-        const card = el('div');
+        const card = el(technicianSelect ? 'div' : 'button');
         card.className = 'route-technician';
         card.dataset.group = routeTechGroup(r.name);
 
@@ -749,11 +751,23 @@ function createSmartDispatchPanel(job, technicianSelect = null) {
         const prefix = approximate ? '~' : '';
 
         if (!technicianSelect) {
-          card.append(
-            el('h3', r.name + (outOfArea ? ' · OOA' : '')),
-            el('p', 'Estimated arrival: ' + prefix + r.eta + ' min · Driving: ' +
-              prefix + r.eta_minutes + ' min · ' + prefix + r.miles.toFixed(2) + ' miles')
-          );
+          card.type = 'button';
+          card.style.cssText += 'display:block;width:100%;text-align:left;cursor:pointer;';
+          card.setAttribute('aria-pressed', 'false');
+          const title = el('strong', r.name + (outOfArea ? ' · OOA' : ''));
+          title.className = 'route-technician-name';
+          const eta = el('span', 'Estimated arrival: ' + prefix + r.eta + ' min · Driving: ' +
+            prefix + r.eta_minutes + ' min · ' + prefix + r.miles.toFixed(2) + ' miles');
+          eta.style.display = 'block';
+          card.append(title, eta);
+          previewButtons.push(card);
+          card.onclick = () => {
+            for (const item of previewButtons) {
+              item.setAttribute('aria-pressed', String(item === card));
+              item.style.outline = item === card ? '2px solid #a6c5ae' : '';
+            }
+            onChoose?.(r);
+          };
           output.append(card);
           return;
         }
@@ -986,7 +1000,18 @@ function renderNewJob(container) {
     f.append(addressNotice);
 
     const estimates = el('div');
+    const selected = el('p');
+    selected.hidden = true;
+    selected.setAttribute('aria-live', 'polite');
+    let chosen = null;
+    const choose = route => {
+      chosen = route;
+      selected.hidden = !route;
+      selected.textContent = route ? route.name + ' selected' : '';
+      save.textContent = route ? 'Save & assign to ' + route.name : 'Save new job';
+    };
     const showEstimates = () => {
+      choose(null);
       const draft = {
         address: fields.address.value.trim(),
         job_type: fields.job_type.value.trim(),
@@ -996,16 +1021,15 @@ function renderNewJob(container) {
         estimates.replaceChildren(el('p', 'Enter an address and service to find technicians.'));
         return;
       }
-      estimates.replaceChildren(createSmartDispatchPanel(draft));
+      estimates.replaceChildren(createSmartDispatchPanel(draft, null, choose));
     };
     details.open = missing.length > 0;
-    f.append(estimates, details);
+    f.append(estimates, details, selected);
     for (const input of [fields.address, fields.job_type, fields.car_model]) {
       input.addEventListener('change', showEstimates);
     }
-    showEstimates();
-
-    f.append(button('Save new job', async () => {
+    const save = button('Save new job', async () => {
+      const route = chosen;
       const j = Object.fromEntries(
         Object.entries(fields).map(([k, v]) => [
           k,
@@ -1033,9 +1057,33 @@ function renderNewJob(container) {
       j.duplicate_review = 'PENDING';
 
       check(await db.from('jobs').insert(j));
+      let notice = 'New job saved successfully';
+      if (route) {
+        try {
+          const currentJobs = await loadJobs();
+          const saved = currentJobs.find(job => job.company_id === j.company_id &&
+            job.external_job_id === j.external_job_id);
+          if (!saved || saved.status !== 'NEW') throw Error('Job is unavailable for assignment.');
+          if (duplicateCandidates(saved, currentJobs).length) {
+            throw Error('Possible duplicate found. Review the match before assigning.');
+          }
+          if (!eligibleTechnicians(saved).some(t => t.id === route.id)) {
+            throw Error('Technician is no longer eligible.');
+          }
+          await updateJob(saved, {
+            technician_id: route.id, status: 'ASSIGNED', duplicate_review: 'CLEAR',
+            assigned_at: new Date().toISOString(), completed_at: null
+          });
+          notice = 'Job saved and assigned to ' + route.name;
+        } catch (error) {
+          notice = 'Job saved. Assignment could not be confirmed. ' + error.message;
+        }
+      }
       await load();
-      msg('New job saved successfully');
-    }));
+      msg(notice);
+    });
+    f.append(save);
+    showEstimates();
 
     s.append(f);
   };

@@ -251,6 +251,12 @@ try {
   await review.getByText(/Estimated arrival: .* min/).first().waitFor();
   assert.equal(await review.getByLabel('Address').isVisible(), false);
   assert.equal(await page.getByRole('heading', { name: 'INCOMPLETE-ADDR · Car Lockout' }).count(), 0);
+  const previewCandidate = review.locator('button.route-technician').first();
+  await previewCandidate.click();
+  assert.equal(await previewCandidate.getAttribute('aria-pressed'), 'true');
+  await review.getByRole('button', { name: /^Save & assign to / }).waitFor();
+  await review.getByRole('button', { name: 'Refresh estimates' }).click();
+  await review.getByRole('button', { name: 'Save new job' }).waitFor();
   await review.getByText(/Street-level routing/).waitFor();
   await review.getByRole('button', { name: 'Save new job' }).click();
   const incomplete = page.locator('article').filter({ hasText: 'INCOMPLETE-ADDR' });
