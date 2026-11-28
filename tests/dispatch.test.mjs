@@ -135,3 +135,22 @@ test('geocoding distinguishes a verified address from a similar value', async t 
   const mismatch = await geocode({ request: post({ address: '922 Broad Street, Newark NJ 07102' }), env });
   assert.equal((await mismatch.json()).verification_status, 'UNVERIFIED');
 });
+
+test('a technician city and ZIP resolves to an approximate point without enabling area matching for destinations', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async url => String(url).includes('/auth/v1/')
+    ? Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } })
+    : Response.json({ 'post code': '07071', places: [
+      { 'place name': 'Lyndhurst', 'state abbreviation': 'NJ', longitude: '-74.1245', latitude: '40.8094' }
+    ] }));
+  const response = await geocode({ request: post({ address: 'Lyndhurst 07071', allowArea: true }), env });
+  const body = await response.json();
+  assert.equal(body.automatic_match, false);
+  assert.equal(body.area_match, true);
+  assert.match(body.results[0].address, /Lyndhurst, NJ 07071/);
+  assert.equal(body.results[0].coordinate_accuracy, 'ZIP_CENTER');
+  const mismatch = await geocode({ request: post({ address: 'Newark 07071', allowArea: true }), env });
+  assert.equal(mismatch.status, 404);
+  const exactOnly = await geocode({ request: post({ address: 'Lyndhurst 07071' }), env });
+  assert.notEqual((await exactOnly.json()).area_match, true);
+  assert.equal(fetch.mock.calls.filter(call => String(call.arguments[0]).includes('zippopotam')).length, 2);
+});

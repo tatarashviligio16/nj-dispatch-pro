@@ -9,7 +9,7 @@ const mockClient = `
 const tables = {
   jobs: [],
   technicians: [{ id: 'ben', name: 'Ben', active: true, skills: ['Car Lockout'],
-    base_location: '10 Main St, Newark NJ 07102', whatsapp_phone: '19735550100' }],
+    base_location: 'Lyndhurst 07071', whatsapp_phone: '19735550100' }],
   companies: [{ id: 'co', name: 'American Services' }],
   daily_roster: []
 };
@@ -62,11 +62,20 @@ export function createClient() {
 const server = createServer(async (req, res) => {
   const url = req.url;
   if (url === '/api/config' || url === '/api/geocode' || url === '/api/matrix') {
+    let geocodeRequest;
+    if (url === '/api/geocode') {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      geocodeRequest = JSON.parse(raw);
+    }
     const body = url === '/api/config'
       ? { url: 'https://fixture.supabase.co', publishableKey: 'sb_publishable_fixture' }
       : url === '/api/geocode'
-        ? { success: true, exact_match: true, automatic_match: true, results: [{ address: '920 Broad St, Newark NJ 07102',
-            longitude: -74.17, latitude: 40.73, accuracy: 'EXACT', requires_confirmation: false }] }
+        ? geocodeRequest?.allowArea && geocodeRequest.address === 'Lyndhurst 07071'
+          ? { success: true, area_match: true, results: [{ address: 'Lyndhurst, NJ 07071',
+              longitude: -74.1245, latitude: 40.8094, accuracy: 'APPROXIMATE', coordinate_accuracy: 'ZIP_CENTER' }] }
+          : { success: true, exact_match: true, automatic_match: true, results: [{ address: '920 Broad St, Newark NJ 07102',
+              longitude: -74.17, latitude: 40.73, accuracy: 'EXACT', requires_confirmation: false }] }
         : { success: true, results: [{ id: 'ben', miles: 7, eta_minutes: 14 }] };
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     return;
@@ -113,6 +122,7 @@ try {
   await job.getByRole('button', { name: 'Reviewed — not duplicate' }).click();
   await job.getByRole('button', { name: /smart dispatch/i }).click();
   await job.getByText('Estimated arrival: 14 min').waitFor();
+  await job.getByText('Matched address: Lyndhurst, NJ 07071').waitFor();
   await job.getByRole('button', { name: 'Select technician' }).click();
   await job.getByRole('button', { name: 'Assign', exact: true }).click();
   await job.getByRole('button', { name: 'Record K · accepted' }).click();

@@ -369,7 +369,7 @@ async function dispatchGeocode(
   }
 
   const data = await dispatchApi('/api/geocode', {
-    method: 'POST', body: JSON.stringify({ address })
+    method: 'POST', body: JSON.stringify({ address, allowArea })
   });
 
   const choices = (data.results || []).filter(p =>
@@ -392,6 +392,12 @@ async function dispatchGeocode(
     data.automatic_match === true
   ) {
     point = exact[0];
+  }
+
+  if (!point && allowArea && data.area_match === true && choices.length === 1 &&
+      choices[0].coordinate_accuracy === 'ZIP_CENTER') {
+    point = choices[0];
+    accuracy = 'APPROXIMATE';
   }
 
   const hasHouseNumber =

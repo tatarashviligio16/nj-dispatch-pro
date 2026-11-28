@@ -33,6 +33,33 @@ export async function onRequestPost({ request, env }) {
       )
       .replace(/[^a-z0-9]/g, "");
 
+  async function lookupArea(city, state, zip) {
+    const response = await fetch('https://api.zippopotam.us/us/' + zip, {
+      signal: AbortSignal.timeout(6500)
+    });
+    if (response.status === 404) return json({ error: 'Technician ZIP code not found' }, 404);
+    if (!response.ok) return json({ error: 'Technician ZIP lookup unavailable' }, 502);
+    const data = await response.json();
+    const choices = (data.places || []).filter(place =>
+      normalize(place['place name']) === normalize(city) &&
+      (!state || place['state abbreviation'] === state) &&
+      ['NJ', 'NY', 'PA', 'CT', 'DE'].includes(place['state abbreviation']) &&
+      place.longitude && place.latitude &&
+      validCoordinates(Number(place.longitude), Number(place.latitude))
+    );
+    if (data['post code'] !== zip || choices.length !== 1) {
+      return json({ error: 'Technician city and ZIP could not be verified' }, 404);
+    }
+    const place = choices[0];
+    const point = {
+      address: place['place name'] + ', ' + place['state abbreviation'] + ' ' + zip,
+      longitude: Number(place.longitude), latitude: Number(place.latitude),
+      accuracy: 'APPROXIMATE', requires_confirmation: true,
+      provider: 'ZIPPOPOTAM', coordinate_accuracy: 'ZIP_CENTER'
+    };
+    return json({ success: true, automatic_match: false, area_match: true, results: [point] });
+  }
+
   function parseAddress(value) {
     const clean = String(value || "")
       .trim()
@@ -128,6 +155,10 @@ export async function onRequestPost({ request, env }) {
   }
 
   try {
+    if (body.allowArea === true) {
+      const area = address.match(/^([a-z][a-z .'-]*?)[, ]+(?:(NJ|NY|PA|CT|DE)[, ]+)?(\d{5})(?:-\d{4})?$/i);
+      if (area) return await lookupArea(area[1].trim(), area[2]?.toUpperCase(), area[3]);
+    }
     const input = parseAddress(address);
 
     let results = [];
