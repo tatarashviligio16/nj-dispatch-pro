@@ -256,3 +256,23 @@ test('route origin follows a started job, preserves newer confirmed locations an
   assert.equal(origin('IN_PROGRESS', { ...roster, current_location: 'Newark',
     location_updated_at: '2026-11-28T10:05:00Z' }).address, 'East Orange');
 });
+
+test('numbered addresses without a street-city comma still require the correct city and number', async t => {
+  let censusAddress;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/auth/v1/')) {
+      return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    }
+    censusAddress = new URL(url).searchParams.get('address');
+    return Response.json({ result: { addressMatches: [
+      { coordinates: { x: -74.23, y: 40.72 }, matchedAddress: '2 BERKELEY TER, IRVINGTON, NJ, 07111',
+        addressComponents: { city: 'IRVINGTON', state: 'NJ', zip: '07111' } }
+    ] } });
+  });
+  const censusEnv = { ...env, ORS_API_KEY: '' };
+  const match = await geocode({ request: post({ address: '2 Berkeley Terrace Irvington, NJ 07111' }), env: censusEnv });
+  assert.equal(censusAddress, '2 Berkeley Terrace, Irvington, NJ 07111');
+  assert.equal((await match.json()).verification_status, 'VERIFIED');
+  const mismatch = await geocode({ request: post({ address: '4 Berkeley Terrace Irvington, NJ 07111' }), env: censusEnv });
+  assert.equal((await mismatch.json()).verification_status, 'UNVERIFIED');
+});

@@ -90,7 +90,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   function parseAddress(value) {
-    const clean = String(value || "")
+    let clean = String(value || "")
       .trim()
       .replace(/\s+/g, " ")
       .replace(/\s*,\s*/g, ", ");
@@ -114,7 +114,7 @@ export async function onRequestPost({ request, env }) {
       .map(x => x.trim())
       .filter(Boolean);
 
-    const street = house
+    let street = house
       ? parts[0]
           .replace(
             /^\d+[a-zA-Z]?(?:-\d+)?\s+/,
@@ -137,6 +137,16 @@ export async function onRequestPost({ request, env }) {
         )
         .replace(/\b\d{5}(?:-\d{4})?$/, "")
         .trim();
+    }
+
+    if (house && !city && state) {
+      const beforeState = clean.replace(/\s*,?\s*\b(?:NJ|NY|PA|CT|DE)\b\s*,?\s*(?:\d{5}(?:-\d{4})?)?\s*$/i, '');
+      const joined = beforeState.match(/^(\d+[a-zA-Z]?(?:-\d+)?)\s+(.+\b(?:street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|court|ct|place|pl|lane|ln|terrace|ter|way|parkway|pkwy|highway|hwy|circle|cir))\.?\s+([^,]+)$/i);
+      if (joined) {
+        street = joined[2].trim();
+        city = joined[3].trim();
+        clean = house + ' ' + street + ', ' + city + ', ' + state + (zip ? ' ' + zip : '');
+      }
     }
 
     if (!house) {
