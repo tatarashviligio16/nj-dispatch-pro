@@ -1461,7 +1461,7 @@ jerseyStyles.textContent = `
   .jersey-board {
     display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:18px;
+    gap:12px;
     align-items:start;
   }
 
@@ -1471,8 +1471,8 @@ jerseyStyles.textContent = `
 
   .jersey-board .group-heading {
     display:block;
-    padding:14px;
-    margin-bottom:12px;
+    padding:10px;
+    margin-bottom:8px;
     border-radius:10px;
     font-size:16px;
     font-weight:700;
@@ -1496,8 +1496,8 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .tech-card {
-    padding:14px;
-    margin-bottom:10px;
+    padding:10px;
+    margin-bottom:7px;
     border:1px solid #334155;
     border-radius:10px;
     min-width:0;
@@ -1530,7 +1530,7 @@ jerseyStyles.textContent = `
   }
 
   .jersey-board .tech-name {
-    font-size:18px;
+    font-size:16px;
     font-weight:700;
   }
 
@@ -1547,8 +1547,8 @@ jerseyStyles.textContent = `
     color:#e2e8f0;
     border-radius:7px;
     font-size:13px;
-    margin:5px 0;
-    padding:9px;
+    margin:3px 0;
+    padding:6px;
     line-height:1.5;
     overflow-wrap:anywhere;
   }
@@ -1619,7 +1619,7 @@ jerseyStyles.textContent = `
 
   .jersey-board button {
     font-size:12px;
-    padding:8px 12px;
+    padding:5px 9px;
   }
 
   .jersey-board .tech-card.unavailable {
@@ -1661,6 +1661,22 @@ jerseyStyles.textContent = `
     background:#2b151a;
     border-color:#7f1d1d;
     color:#fecaca;
+  }
+
+  .jersey-board .current-jobs {
+    padding:8px;
+    margin:6px 0;
+  }
+
+  .jersey-board .current-jobs li + li {
+    margin-top:4px;
+  }
+
+  .jersey-board .current-job-action {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:6px;
   }
 
   @media(max-width:700px) {
@@ -2130,7 +2146,21 @@ function jerseyRosterCard(t, type, name) {
   );
 
   const currentJobs = el('section');
+  currentJobs.className = 'current-jobs';
   currentJobs.append(meta('CURRENT JOBS'));
+
+  const jobAction = job => {
+    const line = el('div');
+    line.className = 'current-job-action';
+    const unassign = button('Unassign', async () => {
+      if (!confirm('Return job ' + job.external_job_id + ' to Open jobs without a technician?')) return;
+      await setJobStatus(job, 'NEW');
+      msg('Job ' + job.external_job_id + ' is ready to reassign.');
+    });
+    unassign.setAttribute('aria-label', 'Unassign job ' + job.external_job_id);
+    line.append(meta(job.external_job_id + ' · ' + job.job_type + ' · ' + job.status), unassign);
+    return line;
+  };
   if (handoffStops.length || activeJobs.length) {
     const list = el('ol');
     list.className = 'tech-address';
@@ -2145,13 +2175,13 @@ function jerseyRosterCard(t, type, name) {
       remove.setAttribute('aria-label', 'Remove ' + address);
       row.append(el('span', address + ' '), remove);
       for (const j of matching) {
-        row.append(meta(j.external_job_id + ' · ' + j.job_type + ' · ' + j.status));
+        row.append(jobAction(j));
       }
       list.append(row);
     });
     for (const j of activeJobs.filter(j => !displayedJobs.has(j.id))) {
       const row = el('li', j.address);
-      row.append(meta(j.external_job_id + ' · ' + j.job_type + ' · ' + j.status));
+      row.append(jobAction(j));
       list.append(row);
     }
     currentJobs.append(list);
