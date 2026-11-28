@@ -88,7 +88,7 @@ export async function onRequestPost({ request, env }) {
     const matches = (data.candidates || []).filter(candidate => {
       const fields = candidate.attributes;
       return fields?.Addr_type === 'StreetName' && fields.RegionAbbr === state &&
-        fields.Postal === zip && normalize(fields.City) === normalize(city) &&
+        fields.Postal === zip && cityKey(fields.City, state, zip) === cityKey(city, state, zip) &&
         normalize(candidate.address?.split(',')[0]) === normalize(street) &&
         validCoordinates(candidate.location?.x, candidate.location?.y);
     });
@@ -551,6 +551,13 @@ export async function onRequestPost({ request, env }) {
     results = uniqueResults(
       results.sort((a, b) => b.score - a.score)
     );
+
+    if (body.allowStreetFallback === true && input.house && input.street &&
+        input.city && input.state && input.zip && !results.some(result => result.accuracy === 'EXACT')) {
+      const street = await lookupStreet(input.street, input.city, input.state, input.zip)
+        .catch(() => null);
+      if (street?.ok) return street;
+    }
 
     if (!results.length) {
       return json({

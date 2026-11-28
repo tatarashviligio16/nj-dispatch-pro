@@ -316,7 +316,8 @@ function hasStreetNumber(address) {
 
 async function dispatchGeocode(
   address,
-  allowArea = false
+  allowArea = false,
+  allowStreetFallback = false
 ) {
   address = String(address || '').trim();
 
@@ -324,7 +325,7 @@ async function dispatchGeocode(
     throw Error('Missing address');
   }
   const cacheKey =
-    address.toLowerCase() + '|' + allowArea;
+    address.toLowerCase() + '|' + allowArea + '|' + allowStreetFallback;
 
   const cached = geocodeCache.get(cacheKey);
 
@@ -336,7 +337,7 @@ async function dispatchGeocode(
   }
 
   const data = await dispatchApi('/api/geocode', {
-    method: 'POST', body: JSON.stringify({ address, allowArea, allowStreet: !allowArea })
+    method: 'POST', body: JSON.stringify({ address, allowArea, allowStreet: !allowArea, allowStreetFallback })
   });
 
   const choices = (data.results || []).filter(p =>
@@ -452,7 +453,8 @@ async function smartDispatch(job) {
 
   const destination = await dispatchGeocode(
     job.address,
-    false
+    false,
+    true
   );
 
   const technicians = [];
@@ -693,7 +695,9 @@ function createSmartDispatchPanel(job, technicianSelect = null) {
 
       output.append(destinationLabel);
       if (destination.accuracy === 'APPROXIMATE') {
-        output.append(el('p', 'Street-level destination · The customer can give the house number directly to the technician.'));
+        output.append(el('p', hasStreetNumber(job.address)
+          ? 'Street-level estimate · House number could not be verified.'
+          : 'Street-level destination · The customer can give the house number directly to the technician.'));
       }
 
       if (allRoutesOutOfArea(eligibleRoutes, skippedEligible)) {

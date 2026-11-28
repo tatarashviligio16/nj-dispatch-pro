@@ -330,3 +330,30 @@ test('Orange ZIP 07050 accepts City of Orange with or without a street comma', a
     assert.equal((await response.json()).verification_status, 'VERIFIED');
   }
 });
+
+test('Smart Dispatch can estimate from a verified street when Census drops its direction', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/auth/v1/')) {
+      return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    }
+    if (String(url).includes('arcgis.com')) {
+      assert.equal(new URL(url).searchParams.get('SingleLine'), 'South Main Street, Orange, NJ, 07050');
+      return Response.json({ candidates: [{ address: 'S Main St, Orange, New Jersey, 07050',
+        attributes: { Addr_type: 'StreetName', City: 'Orange', RegionAbbr: 'NJ', Postal: '07050' },
+        location: { x: -74.23, y: 40.77 } }] });
+    }
+    return Response.json({ result: { addressMatches: [
+      { coordinates: { x: -74.23, y: 40.77 }, matchedAddress: '164 MAIN ST, ORANGE, NJ, 07050',
+        addressComponents: { city: 'ORANGE', state: 'NJ', zip: '07050' } }
+    ] } });
+  });
+  const address = '164 South Main Street, City of Orange, NJ 07050';
+  const run = async allowStreetFallback => (await geocode({
+    request: post({ address, allowStreetFallback }), env: { ...env, ORS_API_KEY: '' }
+  })).json();
+  assert.equal((await run(false)).verification_status, 'UNVERIFIED');
+  const fallback = await run(true);
+  assert.equal(fallback.automatic_match, false);
+  assert.equal(fallback.street_match, true);
+  assert.equal(fallback.results[0].coordinate_accuracy, 'STREET_CENTER');
+});
