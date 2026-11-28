@@ -353,6 +353,10 @@ async function dispatchApi(path, options = {}) {
 
 const geocodeCache = new Map();
 
+function hasStreetNumber(address) {
+  return /^\d+[a-zA-Z]?(?:-\d+)?\s+/.test(address.trim());
+}
+
 async function dispatchGeocode(
   address,
   allowArea = false
@@ -362,7 +366,7 @@ async function dispatchGeocode(
   if (!address) {
     throw Error('Missing address');
   }
-  if (!allowArea && !/^\d+[a-zA-Z]?(?:-\d+)?\s+/.test(address)) {
+  if (!allowArea && !hasStreetNumber(address)) {
     throw Error('Destination needs a street number. Confirm the full address and update Job details.');
   }
 
@@ -976,6 +980,13 @@ function renderNewJob(container) {
       );
     }
 
+    const addressNotice = el('p', 'Street number missing. Confirm the full address before dispatch.');
+    addressNotice.className = 'rule-office';
+    const showAddressNotice = () => { addressNotice.hidden = hasStreetNumber(fields.address.value); };
+    fields.address.addEventListener('input', showAddressNotice);
+    showAddressNotice();
+    f.append(addressNotice);
+
     f.append(button('Save new job', async () => {
       const j = Object.fromEntries(
         Object.entries(fields).map(([k, v]) => [
@@ -1111,6 +1122,7 @@ function addJobDetails(card, job, rule) {
     }));
   }
   card.append(details);
+  return details;
 }
 
 function renderJob(container, j) {
@@ -1181,7 +1193,19 @@ function renderJob(container, j) {
     a.append(el('p', eligible.length ? 'Rekey · Amir, Ben or Osher' :
       'ASK OFFICE · Amir, Ben and Osher are unavailable. Keep job open.'));
   }
-  if (!closed) addJobDetails(a, j, rule);
+  const incompleteAddress = j.status === 'NEW' && !hasStreetNumber(j.address);
+  if (incompleteAddress) {
+    const notice = el('p', 'Street number missing · Confirm the full address before dispatch.');
+    notice.className = 'rule-office';
+    a.append(notice);
+  }
+  const details = closed ? null : addJobDetails(a, j, rule);
+  if (incompleteAddress) {
+    a.append(button('Edit job address', () => {
+      details.open = true;
+      details.querySelector('input').focus();
+    }));
+  }
   const m = duplicateCandidates(j, jobs);
 
   if (m.length) {
@@ -1241,6 +1265,7 @@ function renderJob(container, j) {
 
   ts.setAttribute('aria-label', 'Eligible technician');
   const assignButton = button('Assign', async () => {
+    if (incompleteAddress) throw Error('Confirm the full address before dispatch.');
     const technicianId = ts.value;
     if (!technicianId) throw Error('Select an eligible technician.');
 
@@ -1278,7 +1303,7 @@ function renderJob(container, j) {
 
   if (!closed) {
     assignButton.classList.add('primary-action');
-    assignButton.disabled = !eligible.length || j.status !== 'NEW';
+    assignButton.disabled = incompleteAddress || !eligible.length || j.status !== 'NEW';
     ts.disabled = assignButton.disabled;
     const assignment = el('div');
     assignment.className = 'job-controls';
@@ -1342,7 +1367,9 @@ function renderJob(container, j) {
         await load();
       }));
     }
-    if (j.status === 'NEW' && onlineTechnicians().length) a.append(createSmartDispatchPanel(j, ts));
+    if (j.status === 'NEW' && !incompleteAddress && onlineTechnicians().length) {
+      a.append(createSmartDispatchPanel(j, ts));
+    }
   }
 
   container.append(a);

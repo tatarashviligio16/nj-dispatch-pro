@@ -223,6 +223,22 @@ try {
   assert.match(await review.getByLabel('Service', { exact: true }).inputValue(), /^House Lockout/);
   assert.equal(await review.getByLabel('Address').inputValue(), '283 Monroe Street, Passaic, NJ 07055');
 
+  await page.getByPlaceholder('Paste company message').fill([
+    'American Services', 'Job ID: INCOMPLETE-ADDR',
+    'Address: Walnut Street, Elizabeth, NJ 07201', 'Job Type: Car Lockout'
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await review.getByText(/Street number missing/).waitFor();
+  await review.getByRole('button', { name: 'Save new job' }).click();
+  const incomplete = page.locator('article').filter({ hasText: 'INCOMPLETE-ADDR' });
+  await incomplete.getByText(/Street number missing/).waitFor();
+  assert.ok(await incomplete.getByRole('button', { name: 'Assign', exact: true }).isDisabled());
+  assert.equal(await incomplete.getByRole('button', { name: 'Smart Dispatch' }).count(), 0);
+  await incomplete.getByRole('button', { name: 'Edit job address' }).click();
+  await incomplete.getByLabel('Job address').fill('10 Walnut Street, Elizabeth, NJ 07201');
+  await incomplete.getByRole('button', { name: 'Save job details' }).click();
+  await incomplete.getByRole('button', { name: 'Smart Dispatch' }).waitFor();
+
   await page.locator('#logout').click();
   await page.getByRole('button', { name: 'Sign in' }).waitFor();
   assert.ok(await page.locator('#app').isHidden());
