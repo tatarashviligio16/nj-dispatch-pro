@@ -150,6 +150,20 @@ try {
       update public.jobs set status='ASSIGNED',
         technician_id=(select id from public.technicians where name='Other') where external_job_id='HOUSE-TEST';`);
     assert.equal((await clean.query("select status from public.jobs where external_job_id='HOUSE-TEST'")).rows[0].status, 'ASSIGNED');
+    await clean.exec('reset role');
+    await clean.exec(await readFile(new URL(
+      '../supabase/migrations/20261128190000_ignition_key_green_technicians.sql', import.meta.url), 'utf8'));
+    await clean.exec(`set role authenticated;
+      insert into public.technicians(name) values ('Ben');
+      insert into public.daily_roster(technician_id,work_date,status)
+        select id, (now() at time zone 'America/New_York')::date, 'WORKING' from public.technicians where name='Ben';
+      update public.technicians set skills=array['Car Key Made'] where name='Other';
+      insert into public.jobs(company_id,external_job_id,job_type,address,car_model,duplicate_review)
+        select id, 'IGN-TEST', 'Car Ignition key', '3 Main Street','2017 Honda','CLEAR' from public.companies;`);
+    const assignIgnition = name => clean.query(`update public.jobs set status='ASSIGNED',
+      technician_id=(select id from public.technicians where name=$1) where external_job_id='IGN-TEST'`, [name]);
+    await assert.rejects(assignIgnition('Other'), /Car ignition keys are assigned to Green Techs/);
+    await assignIgnition('Ben');
   } finally {
     await clean.close();
   }

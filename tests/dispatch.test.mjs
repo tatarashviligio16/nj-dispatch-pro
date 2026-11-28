@@ -230,3 +230,10 @@ test('street-only delivery matches street, city, state and ZIP without claiming 
   const wrongCity = await geocode({ request: post({ address: 'Walnut St, Newark, NJ 07201', allowStreet: true }), env });
   assert.equal(wrongCity.status, 404);
 });
+
+test('Car Ignition key is Green Tech work even if a Yellow tech has a general key skill', () => {
+  const job = { job_type: 'Car Ignition key', car_model: '2021 Acura' };
+  assert.ok(qualified({ name: 'Ben', skills: [] }, job));
+  assert.equal(qualified({ name: 'Efi', skills: ['Car Key Made'] }, job), false);
+  assert.equal(dispatchRule(job).code, 'ASK_OFFICE');
+});

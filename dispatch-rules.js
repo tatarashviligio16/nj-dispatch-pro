@@ -60,6 +60,7 @@ export function qualified(technician, job) {
   const name = technician.name.trim().toLowerCase();
   if (kind === 'REKEY') return rekeyTechnicians.includes(name);
   if (kind === 'CAR_LOCKOUT' || kind === 'HOUSE_LOCKOUT') return true;
+  if (kind === 'CAR_KEY' && /\bignition\b/i.test(job.job_type)) return greenTechnicians.includes(name);
   return !!kind && (greenTechnicians.includes(name) ||
     (technician.skills || []).some(skill => jobKind(skill) === kind));
 }
