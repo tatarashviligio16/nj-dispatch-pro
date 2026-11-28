@@ -655,7 +655,7 @@ function createWhatsAppButton(job) {
 /* SMART DISPATCH INTERFACE */
 
 function routeTechGroup(name) {
-  return groups.find(group => group.names.some(tech => tech.toLowerCase() === name.toLowerCase()))?.type || '';
+  return groups.find(group => group.names.some(tech => tech.toLowerCase() === name.trim().toLowerCase()))?.type || '';
 }
 
 function createSmartDispatchPanel(job, technicianSelect) {
@@ -1153,7 +1153,7 @@ function renderJob(container, j) {
   const title = el('div');
   title.append(el('h2', j.external_job_id + ' · ' + j.job_type), el('p', j.address));
   const technician = techs.find(t => t.id === j.technician_id);
-  if (technician && !terminalStatuses.includes(j.status)) a.dataset.techGroup = routeTechGroup(technician.name);
+  if (technician) a.dataset.techGroup = routeTechGroup(technician.name);
   const state = el('p', j.status + ' · ' + (technician?.name || 'Unassigned'));
   state.className = 'job-state';
   header.append(title, state);
