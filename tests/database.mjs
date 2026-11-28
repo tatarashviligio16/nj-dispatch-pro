@@ -24,7 +24,7 @@ try {
     create table public.jobs (
       id text primary key, company_id text not null, external_job_id text not null,
       job_type text, car_model text, status text default 'NEW',
-      technician_id text, duplicate_review text, completed_at timestamptz
+      technician_id text, duplicate_review text, assigned_at timestamptz, completed_at timestamptz
     );
     insert into public.companies values ('company', 'Test');
     insert into public.technicians values
@@ -69,6 +69,26 @@ try {
   await assert.rejects(db.exec("delete from public.jobs"), /permission denied/);
   await db.exec(`set request.jwt.claims = '{"user_metadata":{"dispatch_role":"admin"}}'`);
   assert.equal((await db.query('select * from public.jobs')).rows.length, 0);
+  await db.exec('reset role');
+  const cancellations = await readFile(new URL(
+    '../supabase/migrations/20261128140000_cancelled_job_reactivation.sql', import.meta.url), 'utf8');
+  await db.exec(cancellations);
+  await db.exec(`set role authenticated;
+    set request.jwt.claims = '{"app_metadata":{"dispatch_role":"dispatcher"}}'`);
+  await assert.rejects(db.exec("update public.jobs set status='CANCELLED',cancellation_reason='invalid' where id='id'"), /Select a cancellation reason/);
+  await db.exec("update public.jobs set status='CANCELLED',cancellation_reason='CX_NA' where id='id'");
+  await assert.rejects(assign('id', 'yuval'), /Reopen with the original technician/);
+  await db.exec("update public.daily_roster set status='DAY_OFF' where technician_id='ben'");
+  await assert.rejects(assign('id', 'ben'), /unavailable/);
+  await db.exec("update public.jobs set status='ON_HOLD' where id='id'");
+  await assert.rejects(db.exec("update public.jobs set status='NEW',technician_id=null where id='id'"), /Keep the original technician/);
+  await db.exec("update public.daily_roster set status='WORKING' where technician_id='ben'");
+  await assign('id', 'ben');
+  const reopened = (await db.query("select status,technician_id,cancellation_reason,reopened_at,assigned_at from public.jobs where id='id'")).rows[0];
+  assert.equal(reopened.status, 'ASSIGNED');
+  assert.equal(reopened.technician_id, 'ben');
+  assert.equal(reopened.cancellation_reason, 'CX_NA');
+  assert.ok(reopened.reopened_at && reopened.assigned_at);
   const clean = new PGlite();
   try {
     await clean.exec(`create role anon;
@@ -80,6 +100,7 @@ try {
     await clean.exec(await readFile(new URL(
       '../supabase/migrations/20261127000000_dispatch_baseline.sql', import.meta.url), 'utf8'));
     await clean.exec(migration);
+    await clean.exec(cancellations);
     await clean.exec(`insert into public.companies (name) values ('Preview Locksmith');
       set role authenticated;
       set request.jwt.claims = '{"app_metadata":{"dispatch_role":"admin"}}';

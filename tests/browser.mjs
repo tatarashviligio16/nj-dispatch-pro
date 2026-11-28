@@ -41,6 +41,7 @@ export function createClient() {
         },
         update(values) {
           write = rows => rows.forEach(row => {
+            if (row.status === 'CANCELLED') row.reopened_at = new Date().toISOString();
             Object.assign(row, values);
             if (name === 'jobs') row.dispatch_revision++;
           });
@@ -140,6 +141,17 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await page.locator('[data-tab="jobs"]').click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+  await job.getByLabel('Job status').selectOption('CANCELLED');
+  await job.getByLabel('Cancellation reason').selectOption('NO_HELP_NEEDED');
+  await job.getByRole('button', { name: 'Update status' }).click();
+  await page.getByText('Cancelled jobs (1)', { exact: true }).click();
+  await job.getByText('Cancellation reason: Customer no longer needs help').waitFor();
+  assert.equal(await page.getByText('Closed jobs (0)', { exact: true }).count(), 1);
+  await job.getByRole('button', { name: 'Customer requested service again' }).click();
+  await job.getByText('ASSIGNED · Ben').waitFor();
+  assert.match(await job.getByRole('link', { name: 'Send update in WhatsApp' }).getAttribute('href'),
+    /^https:\/\/wa.me\/19735550100\?text=UPDATE/);
 
   await page.locator('#logout').click();
   await page.getByRole('button', { name: 'Sign in' }).waitFor();

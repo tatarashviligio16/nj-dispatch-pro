@@ -602,11 +602,33 @@ async function copyDispatchMessage(text) {
   }
 }
 
+function dispatchMessage(job) {
+  const company = companies.find(
+    c => c.id === job.company_id
+  );
+
+  return [
+    job.reopened_at ? 'UPDATE: Customer requested service again for this job. Please confirm availability.' : '',
+    'Company: ' +
+      (company ? companyName(company.name) : ''),
+    'Job ID: ' + job.external_job_id,
+    'Service: ' + job.job_type,
+    'Address: ' + job.address,
+    'Customer: ' + (job.customer_name || ''),
+    'Phone: ' + (job.customer_phone || ''),
+    job.apartment
+      ? 'Unit: ' + job.apartment : '',
+    job.car_model
+      ? 'Vehicle: ' + job.car_model : ''
+  ].filter(Boolean).join('\n');
+}
+
 function createWhatsAppButton(job) {
-  const btn = button('Copy WhatsApp message', async () => {
+  const label = job.reopened_at ? 'Copy WhatsApp update' : 'Copy WhatsApp message';
+  const btn = button(label, async () => {
     if (
       job.duplicate_review !== 'CLEAR' ||
-      !active.includes(job.status) ||
+      (!active.includes(job.status) && !(job.reopened_at && job.status === 'ON_HOLD')) ||
       !job.technician_id
     ) {
       throw Error(
@@ -614,24 +636,7 @@ function createWhatsAppButton(job) {
       );
     }
 
-    const company = companies.find(
-      c => c.id === job.company_id
-    );
-
-    const text = [
-      'Company: ' +
-        (company ? companyName(company.name) : ''),
-      'Job ID: ' + job.external_job_id,
-      'Service: ' + job.job_type,
-      'Address: ' + job.address,
-      'Customer: ' + (job.customer_name || ''),
-      'Phone: ' + (job.customer_phone || ''),
-      job.apartment
-        ? 'Unit: ' + job.apartment : '',
-      job.car_model
-        ? 'Vehicle: ' + job.car_model : ''
-    ].filter(Boolean).join('\n');
-
+    const text = dispatchMessage(job);
     const copied = await copyDispatchMessage(text);
 
     if (!copied) {
@@ -647,7 +652,7 @@ function createWhatsAppButton(job) {
     msg('WhatsApp message copied successfully');
 
     setTimeout(() => {
-      btn.textContent = 'Copy WhatsApp message';
+      btn.textContent = label;
       btn.style.background = '';
       btn.style.color = '';
     }, 2500);
@@ -962,6 +967,21 @@ function renderNewJob(container) {
 
 /* JOB CARDS */
 
+const cancellationReasons = [
+  ['CX_NA', 'CX NA · Customer did not answer'],
+  ['NO_HELP_NEEDED', 'Customer no longer needs help'],
+  ['OTHER_COMPANY', 'Customer called another company']
+];
+
+async function reopenCancelledJob(job) {
+  const available = eligibleTechnicians(job).some(t => t.id === job.technician_id);
+  await updateJob(job, {
+    status: !job.technician_id ? 'NEW' : available ? 'ASSIGNED' : 'ON_HOLD'
+  });
+  await load();
+  msg(job.technician_id ? 'Job reopened. Send the update to the original technician.' : 'Job reopened for assignment.');
+}
+
 async function setJobStatus(job, status, reason = '', schedule = '') {
   if ((active.includes(status) || status === 'COMPLETED') &&
       (!active.includes(job.status) || !job.technician_id ||
@@ -971,7 +991,9 @@ async function setJobStatus(job, status, reason = '', schedule = '') {
   if (job.status === 'ASSIGNED' && ['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS', 'COMPLETED'].includes(status)) {
     throw Error('Record K before advancing the job.');
   }
-  if (status === 'CANCELLED' && !reason) throw Error('Enter a cancellation reason.');
+  if (status === 'CANCELLED' && !cancellationReasons.some(([code]) => code === reason)) {
+    throw Error('Select a cancellation reason.');
+  }
   if (status === 'SCHEDULED' && (!/T.*(?:Z|[+-]\d\d:\d\d)$/.test(schedule) ||
       !Number.isFinite(Date.parse(schedule)))) throw Error('Enter a scheduled time with a UTC offset.');
   const values = {
@@ -1044,6 +1066,33 @@ function renderJob(container, j) {
   const closed = terminalStatuses.includes(j.status);
   const rule = dispatchRule(j);
   const eligible = eligibleTechnicians(j);
+  if (j.status === 'CANCELLED') {
+    const reason = cancellationReasons.find(([code]) => code === j.cancellation_reason)?.[1] || j.cancellation_reason;
+    if (reason) a.append(el('p', 'Cancellation reason: ' + reason));
+    a.append(button('Customer requested service again', () => reopenCancelledJob(j)));
+    container.append(a);
+    return;
+  }
+  const reactivatedHold = j.status === 'ON_HOLD' && j.reopened_at && j.technician_id;
+  if (j.reopened_at && !closed) {
+    a.append(el('p', reactivatedHold
+      ? 'Customer requested service again · awaiting original technician availability'
+      : 'Customer requested service again'));
+    const contact = techs.find(t => t.id === j.technician_id)?.whatsapp_phone;
+    if (contact) {
+      const link = el('a', 'Send update in WhatsApp');
+      link.href = 'https://wa.me/' + encodeURIComponent(contact) + '?text=' + encodeURIComponent(dispatchMessage(j));
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      a.append(link);
+    }
+  }
+  if (reactivatedHold && eligible.some(t => t.id === j.technician_id)) {
+    a.append(button('Reactivate with original technician', async () => {
+      await updateJob(j, { status: 'ASSIGNED' });
+      await load();
+    }));
+  }
   if (isUrgent(j) && !closed) {
     a.classList.add('urgent-job');
     const urgent = el('span', 'Urgent lockout');
@@ -1155,13 +1204,14 @@ function renderJob(container, j) {
   });
 
   if (!closed) {
-    assignButton.disabled = !eligible.length;
-    ts.disabled = !eligible.length;
+    assignButton.disabled = !eligible.length || j.status !== 'NEW';
+    ts.disabled = assignButton.disabled;
     const assignment = el('div');
     assignment.className = 'job-controls';
     assignment.append(ts, assignButton);
     a.append(assignment);
     const availableStatuses = statuses.filter(status => status !== 'DUPLICATE' &&
+      (!reactivatedHold || ['ON_HOLD', 'CANCELLED'].includes(status)) &&
       (status !== 'ASSIGNED' || j.status === 'ASSIGNED') &&
       ((!active.includes(status) && status !== 'COMPLETED') || active.includes(j.status)));
     const st = select(availableStatuses.map(status =>
@@ -1177,7 +1227,10 @@ function renderJob(container, j) {
     const statusControls = el('div');
     statusControls.className = 'job-controls';
     statusControls.append(st);
-    const reason = field(statusControls, 'Cancellation reason', j.cancellation_reason || '');
+    const reason = select([['', 'Choose reason'], ...cancellationReasons], '');
+    const reasonLabel = el('label', 'Cancellation reason ');
+    reasonLabel.append(reason);
+    statusControls.append(reasonLabel);
     const schedule = field(statusControls, 'Scheduled time with UTC offset', j.scheduled_at || '');
     schedule.placeholder = '2026-12-15T09:00:00-05:00';
     const showStatusFields = () => {
@@ -1212,7 +1265,7 @@ function renderJob(container, j) {
         await load();
       }));
     }
-    if (eligible.length) a.append(createSmartDispatchPanel(j, ts));
+    if (eligible.length && j.status === 'NEW') a.append(createSmartDispatchPanel(j, ts));
   }
 
   container.append(a);
@@ -2163,13 +2216,19 @@ function render() {
     const open = jobs.filter(job => !terminalStatuses.includes(job.status));
     open.sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)));
     for (const job of open) renderJob(c, job);
-    const history = el('details');
-    history.append(el('summary', 'Closed jobs'));
-    history.addEventListener('toggle', () => {
-      if (!history.open || history.children.length > 1) return;
-      for (const job of jobs.filter(job => terminalStatuses.includes(job.status))) renderJob(history, job);
-    });
-    c.append(history);
+    for (const [status, label] of [
+      ['COMPLETED', 'Closed jobs'], ['CANCELLED', 'Cancelled jobs'], ['DUPLICATE', 'Duplicate jobs']
+    ]) {
+      const history = el('details');
+      const archived = jobs.filter(job => job.status === status);
+      history.append(el('summary', label + ' (' + archived.length + ')'));
+      history.addEventListener('toggle', () => {
+        if (!history.open || history.children.length > 1) return;
+        if (!archived.length) history.append(el('p', 'No jobs'));
+        for (const job of archived) renderJob(history, job);
+      });
+      c.append(history);
+    }
 
   } else if (tab === 'roster') {
     renderRoster(c);
