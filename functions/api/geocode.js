@@ -60,6 +60,35 @@ export async function onRequestPost({ request, env }) {
     return json({ success: true, automatic_match: false, area_match: true, results: [point] });
   }
 
+  async function lookupStreet(street, city, state, zip) {
+    const url = new URL('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates');
+    url.search = new URLSearchParams({
+      SingleLine: [street, city, state, zip].join(', '),
+      outFields: 'Addr_type,City,RegionAbbr,Postal',
+      maxLocations: '5', sourceCountry: 'USA', forStorage: 'false', f: 'json'
+    });
+    const response = await fetch(url, { signal: AbortSignal.timeout(6500) });
+    if (!response.ok) return json({ error: 'Street lookup unavailable' }, 502);
+    const data = await response.json();
+    if (data.error) return json({ error: 'Street lookup unavailable' }, 502);
+    const matches = (data.candidates || []).filter(candidate => {
+      const fields = candidate.attributes;
+      return fields?.Addr_type === 'StreetName' && fields.RegionAbbr === state &&
+        fields.Postal === zip && normalize(fields.City) === normalize(city) &&
+        normalize(candidate.address?.split(',')[0]) === normalize(street) &&
+        validCoordinates(candidate.location?.x, candidate.location?.y);
+    });
+    if (matches.length !== 1) {
+      return json({ error: 'Street could not be uniquely verified. Check the street, city, state and ZIP.' }, 404);
+    }
+    const match = matches[0];
+    return json({
+      success: true, automatic_match: false, street_match: true,
+      results: [{ address: match.address, longitude: match.location.x, latitude: match.location.y,
+        accuracy: 'APPROXIMATE', coordinate_accuracy: 'STREET_CENTER' }]
+    });
+  }
+
   function parseAddress(value) {
     const clean = String(value || "")
       .trim()
@@ -160,6 +189,13 @@ export async function onRequestPost({ request, env }) {
       if (area) return await lookupArea(area[1].trim(), area[2]?.toUpperCase(), area[3]);
     }
     const input = parseAddress(address);
+    if (body.allowStreet === true && !input.house) {
+      const street = address.replace(/[, ]+(?:USA|United States)$/i, '').match(
+        /^(.+?\b(?:street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|court|ct|place|pl|lane|ln|terrace|ter|way|parkway|pkwy|highway|hwy|circle|cir))\.?[, ]+([^,]+?)[, ]+(NJ|NY|PA|CT|DE)[, ]+(\d{5})(?:-\d{4})?$/i
+      );
+      if (!street) return json({ error: 'Enter the street, city, state and ZIP for a street-level estimate.' }, 400);
+      return await lookupStreet(street[1], street[2], street[3].toUpperCase(), street[4]);
+    }
 
     let results = [];
     let providerErrors = [];

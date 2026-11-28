@@ -78,7 +78,10 @@ const server = createServer(async (req, res) => {
         ? geocodeRequest?.allowArea && geocodeRequest.address === 'Lyndhurst 07071'
           ? { success: true, area_match: true, results: [{ address: 'Lyndhurst, NJ 07071',
               longitude: -74.1245, latitude: 40.8094, accuracy: 'APPROXIMATE', coordinate_accuracy: 'ZIP_CENTER' }] }
-          : { success: true, exact_match: true, automatic_match: true, results: [{ address: '920 Broad St, Newark NJ 07102',
+          : geocodeRequest?.allowStreet && geocodeRequest.address.startsWith('Walnut Street')
+            ? { success: true, street_match: true, results: [{ address: 'Walnut St, Elizabeth, NJ 07201',
+                longitude: -74.21055, latitude: 40.67242, accuracy: 'APPROXIMATE', coordinate_accuracy: 'STREET_CENTER' }] }
+            : { success: true, exact_match: true, automatic_match: true, results: [{ address: '920 Broad St, Newark NJ 07102',
               longitude: -74.17, latitude: 40.73, accuracy: 'EXACT', requires_confirmation: false }] }
         : { success: true, results: [{ id: 'ben', miles: 7, eta_minutes: fixtureEta }, { id: 'efi', miles: 4, eta_minutes: 12 }] };
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
@@ -228,12 +231,14 @@ try {
     'Address: Walnut Street, Elizabeth, NJ 07201', 'Job Type: Car Lockout'
   ].join('\n'));
   await page.getByRole('button', { name: 'Parse & review' }).click();
-  await review.getByText(/Street number missing/).waitFor();
+  await review.getByText(/Street-level routing/).waitFor();
   await review.getByRole('button', { name: 'Save new job' }).click();
   const incomplete = page.locator('article').filter({ hasText: 'INCOMPLETE-ADDR' });
-  await incomplete.getByText(/Street number missing/).waitFor();
-  assert.ok(await incomplete.getByRole('button', { name: 'Assign', exact: true }).isDisabled());
-  assert.equal(await incomplete.getByRole('button', { name: 'Smart Dispatch' }).count(), 0);
+  await incomplete.getByText(/Street-level routing/).waitFor();
+  assert.ok(await incomplete.getByRole('button', { name: 'Assign', exact: true }).isEnabled());
+  await incomplete.getByRole('button', { name: 'Smart Dispatch' }).click();
+  await incomplete.getByText(/Destination: Walnut St, Elizabeth, NJ 07201.*APPROXIMATE/).waitFor();
+  await incomplete.getByText(/Street-level destination/).waitFor();
   await incomplete.getByRole('button', { name: 'Edit job address' }).click();
   await incomplete.getByLabel('Job address').fill('10 Walnut Street, Elizabeth, NJ 07201');
   await incomplete.getByRole('button', { name: 'Save job details' }).click();

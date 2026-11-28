@@ -211,3 +211,22 @@ test('OOA uses driving time beyond 60 minutes and requires a complete candidate 
   assert.equal(allRoutesOutOfArea([{ eta_minutes: 61 }], ['Missing route']), false);
   assert.equal(allRoutesOutOfArea([], []), false);
 });
+
+test('street-only delivery matches street, city, state and ZIP without claiming a house match', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/auth/v1/')) {
+      return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    }
+    assert.equal(new URL(url).searchParams.get('forStorage'), 'false');
+    return Response.json({ candidates: [{ address: 'Walnut St, Elizabeth, New Jersey, 07201',
+      attributes: { Addr_type: 'StreetName', City: 'Elizabeth', RegionAbbr: 'NJ', Postal: '07201' },
+      location: { x: -74.21055, y: 40.67242 } }] });
+  });
+  const matched = await geocode({ request: post({ address: 'Walnut Street , Elizabeth, NJ, 07201', allowStreet: true }), env });
+  const body = await matched.json();
+  assert.equal(body.street_match, true);
+  assert.equal(body.automatic_match, false);
+  assert.equal(body.results[0].accuracy, 'APPROXIMATE');
+  const wrongCity = await geocode({ request: post({ address: 'Walnut St, Newark, NJ 07201', allowStreet: true }), env });
+  assert.equal(wrongCity.status, 404);
+});

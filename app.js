@@ -366,10 +366,6 @@ async function dispatchGeocode(
   if (!address) {
     throw Error('Missing address');
   }
-  if (!allowArea && !hasStreetNumber(address)) {
-    throw Error('Destination needs a street number. Confirm the full address and update Job details.');
-  }
-
   const cacheKey =
     address.toLowerCase() + '|' + allowArea;
 
@@ -383,7 +379,7 @@ async function dispatchGeocode(
   }
 
   const data = await dispatchApi('/api/geocode', {
-    method: 'POST', body: JSON.stringify({ address, allowArea })
+    method: 'POST', body: JSON.stringify({ address, allowArea, allowStreet: !allowArea })
   });
 
   const choices = (data.results || []).filter(p =>
@@ -410,6 +406,12 @@ async function dispatchGeocode(
 
   if (!point && allowArea && data.area_match === true && choices.length === 1 &&
       choices[0].coordinate_accuracy === 'ZIP_CENTER') {
+    point = choices[0];
+    accuracy = 'APPROXIMATE';
+  }
+
+  if (!point && !allowArea && data.street_match === true && choices.length === 1 &&
+      choices[0].coordinate_accuracy === 'STREET_CENTER') {
     point = choices[0];
     accuracy = 'APPROXIMATE';
   }
@@ -724,6 +726,9 @@ function createSmartDispatchPanel(job, technicianSelect) {
       destinationLabel.style.color = '#a6c5ae';
 
       output.append(destinationLabel);
+      if (destination.accuracy === 'APPROXIMATE') {
+        output.append(el('p', 'Street-level destination · The customer can give the house number directly to the technician.'));
+      }
 
       if (allRoutesOutOfArea(results, skippedEligible)) {
         const notice = el('p', 'OOA · Out of Area. All eligible technicians are over 60 driving minutes away.');
@@ -767,7 +772,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
         else if (i === 0) card.style.borderColor = '#a6c5ae';
 
         const approximate =
-          r.location?.accuracy !== 'EXACT';
+          r.location?.accuracy !== 'EXACT' || destination.accuracy !== 'EXACT';
 
         const prefix = approximate ? '~' : '';
 
@@ -831,7 +836,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
           if (approximate) {
             const warning = el(
               'p',
-              'Approximate starting area — distance and ETA are estimates'
+              'Approximate location — distance and ETA are estimates'
             );
 
             warning.style.color = '#d0bd94';
@@ -871,7 +876,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
         const other = el('section');
         other.append(el('h3', 'Other online technicians · distance only'));
         for (const route of comparison) {
-          const approximate = route.location.accuracy === 'APPROXIMATE' ? '~' : '';
+          const approximate = route.location.accuracy === 'APPROXIMATE' || destination.accuracy === 'APPROXIMATE' ? '~' : '';
           other.append(
             el('h4', route.name + (isOutOfArea(route.eta_minutes) ? ' · OOA' : '')),
             el('p', 'Distance: ' + approximate + route.miles.toFixed(2) +
@@ -980,7 +985,7 @@ function renderNewJob(container) {
       );
     }
 
-    const addressNotice = el('p', 'Street number missing. Confirm the full address before dispatch.');
+    const addressNotice = el('p', 'Street-level routing · The customer can give the house number directly to the technician.');
     addressNotice.className = 'rule-office';
     const showAddressNotice = () => { addressNotice.hidden = hasStreetNumber(fields.address.value); };
     fields.address.addEventListener('input', showAddressNotice);
@@ -1195,7 +1200,7 @@ function renderJob(container, j) {
   }
   const incompleteAddress = j.status === 'NEW' && !hasStreetNumber(j.address);
   if (incompleteAddress) {
-    const notice = el('p', 'Street number missing · Confirm the full address before dispatch.');
+    const notice = el('p', 'Street-level routing · ETA is approximate. The customer can give the house number directly to the technician.');
     notice.className = 'rule-office';
     a.append(notice);
   }
@@ -1265,7 +1270,6 @@ function renderJob(container, j) {
 
   ts.setAttribute('aria-label', 'Eligible technician');
   const assignButton = button('Assign', async () => {
-    if (incompleteAddress) throw Error('Confirm the full address before dispatch.');
     const technicianId = ts.value;
     if (!technicianId) throw Error('Select an eligible technician.');
 
@@ -1303,7 +1307,7 @@ function renderJob(container, j) {
 
   if (!closed) {
     assignButton.classList.add('primary-action');
-    assignButton.disabled = incompleteAddress || !eligible.length || j.status !== 'NEW';
+    assignButton.disabled = !eligible.length || j.status !== 'NEW';
     ts.disabled = assignButton.disabled;
     const assignment = el('div');
     assignment.className = 'job-controls';
@@ -1367,7 +1371,7 @@ function renderJob(container, j) {
         await load();
       }));
     }
-    if (j.status === 'NEW' && !incompleteAddress && onlineTechnicians().length) {
+    if (j.status === 'NEW' && onlineTechnicians().length) {
       a.append(createSmartDispatchPanel(j, ts));
     }
   }
