@@ -1152,8 +1152,9 @@ function renderJob(container, j) {
   const header = el('header');
   const title = el('div');
   title.append(el('h2', j.external_job_id + ' · ' + j.job_type), el('p', j.address));
-  const state = el('p', j.status + ' · ' +
-    (techs.find(t => t.id === j.technician_id)?.name || 'Unassigned'));
+  const technician = techs.find(t => t.id === j.technician_id);
+  if (technician && !terminalStatuses.includes(j.status)) a.dataset.techGroup = routeTechGroup(technician.name);
+  const state = el('p', j.status + ' · ' + (technician?.name || 'Unassigned'));
   state.className = 'job-state';
   header.append(title, state);
   a.append(header);
