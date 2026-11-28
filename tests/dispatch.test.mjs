@@ -159,6 +159,8 @@ test('lockout access and regional preferences follow dispatch instructions', () 
   const job = { job_type: 'Car lockout' };
   assert.ok(qualified({ name: 'Benson', skills: [] }, job));
   assert.ok(qualified({ name: 'Efi', skills: [] }, job));
+  assert.ok(qualified({ name: 'Efi', skills: [] }, { job_type: 'House lockout' }));
+  assert.equal(qualified({ name: 'Efi', skills: [] }, { job_type: 'Home lock change' }), false);
   assert.ok(qualified({ name: 'Ben', skills: [] }, carKey('2017 Honda')));
   assert.equal(qualified({ name: 'Ofek', skills: [] }, { job_type: 'Lock rekey' }), false);
   const routes = ['Osher', 'Ofek', 'Amir', 'Liron', 'Yuval', 'Efi'].map(name => ({

@@ -141,6 +141,15 @@ try {
       update public.jobs set status='CANCELLED', cancellation_reason='OOA' where external_job_id='DEMO';`);
     assert.deepEqual((await clean.query("select status,cancellation_reason from public.jobs where external_job_id='DEMO'")).rows,
       [{ status: 'CANCELLED', cancellation_reason: 'OOA' }]);
+    await clean.exec('reset role');
+    await clean.exec(await readFile(new URL(
+      '../supabase/migrations/20261128180000_house_lockout_eligibility.sql', import.meta.url), 'utf8'));
+    await clean.exec(`set role authenticated;
+      insert into public.jobs (company_id,external_job_id,job_type,address,duplicate_review)
+        select id, 'HOUSE-TEST', 'House lockout', '2 Main Street', 'CLEAR' from public.companies;
+      update public.jobs set status='ASSIGNED',
+        technician_id=(select id from public.technicians where name='Other') where external_job_id='HOUSE-TEST';`);
+    assert.equal((await clean.query("select status from public.jobs where external_job_id='HOUSE-TEST'")).rows[0].status, 'ASSIGNED');
   } finally {
     await clean.close();
   }
