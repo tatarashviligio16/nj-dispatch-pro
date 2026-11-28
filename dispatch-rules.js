@@ -7,6 +7,8 @@ export const terminalStatuses = ['COMPLETED', 'CANCELLED', 'DUPLICATE'];
 export const rekeyTechnicians = ['amir', 'ben', 'osher'];
 export const greenTechnicians = ['ben', 'osher', 'liron', 'ofek', 'israel'];
 
+export const yellowTechnicians = ['antony', 'amir', 'yuval', 'benson', 'efi', 'john', 'aviv'];
+
 export function jobKind(service = '') {
   const value = service.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
   if (/garage/.test(value)) return 'GARAGE';
@@ -14,10 +16,10 @@ export function jobKind(service = '') {
   if (/rekey|re key/.test(value)) return 'REKEY';
   if (/lock\s*out/.test(value)) {
     if (/car|auto|vehicle/.test(value)) return 'CAR_LOCKOUT';
-    if (/house|home|residential|apartment/.test(value)) return 'HOUSE_LOCKOUT';
+    return 'HOUSE_LOCKOUT';
   }
   if (/lock change/.test(value) && /car|auto|vehicle/.test(value)) return 'CAR_LOCK_CHANGE';
-  if (/\b(?:car|auto|vehicle)\b.*\bkey|\bkey\b.*\bmade/.test(value)) return 'CAR_KEY';
+  if (/\b(?:car|auto|vehicle)\b.*\bkey|\bkeys?\b.*\b(?:car|auto|vehicle|made)\b/.test(value)) return 'CAR_KEY';
   return value.trim().replaceAll(' ', '_').toUpperCase();
 }
 
@@ -55,12 +57,17 @@ export function isUrgent(job) {
   return ['CAR_LOCKOUT', 'HOUSE_LOCKOUT'].includes(jobKind(job.job_type));
 }
 
+export function requiredTechnicians(job) {
+  if (/lock[\s-]*out/i.test(job.job_type)) return yellowTechnicians;
+  return jobKind(job.job_type) === 'CAR_KEY' ? greenTechnicians : null;
+}
+
 export function qualified(technician, job) {
   const kind = jobKind(job.job_type);
   const name = technician.name.trim().toLowerCase();
+  const group = requiredTechnicians(job);
+  if (group) return group.includes(name);
   if (kind === 'REKEY') return rekeyTechnicians.includes(name);
-  if (kind === 'CAR_LOCKOUT' || kind === 'HOUSE_LOCKOUT') return true;
-  if (kind === 'CAR_KEY' && /\bignition\b/i.test(job.job_type)) return greenTechnicians.includes(name);
   return !!kind && (greenTechnicians.includes(name) ||
     (technician.skills || []).some(skill => jobKind(skill) === kind));
 }

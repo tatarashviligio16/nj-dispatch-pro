@@ -269,9 +269,9 @@ try {
     'Address: 701 Sample Street, Newark, NJ 07102', 'Job Type: House Lockout'
   ].join('\n'));
   await page.getByRole('button', { name: 'Find technicians' }).click();
-  await review.getByRole('button', { name: 'Assign to Ben', exact: true }).click();
+  await review.getByRole('button', { name: 'Assign to Efi', exact: true }).click();
   await page.locator('.job-feed article').filter({ hasText: 'QUICK-ASSIGN' })
-    .getByText('ASSIGNED · Ben', { exact: true }).waitFor();
+    .getByText('ASSIGNED · Efi', { exact: true }).waitFor();
 
   await page.getByPlaceholder('Paste company message').fill([
     'American Services', 'Job ID: ASK-COMPANY-FIRST',

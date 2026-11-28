@@ -402,3 +402,15 @@ test('Woodland Park and Little Falls share the 07424 lookup without matching ano
   assert.equal((await lookup('Woodland Park')).results[0].coordinate_accuracy, 'ZIP_CENTER');
   assert.equal((await lookup('Newark')).success, undefined);
 });
+
+test('all automotive keys are Green Tech work and all lockout variants are Yellow Tech work', () => {
+  for (const job_type of ['High Security Car Key', 'Car Keys', 'Key replacement for vehicle', 'Car Ignition key']) {
+    assert.ok(qualified({ name: 'Ben' }, { job_type }));
+    assert.equal(qualified({ name: 'Amir', skills: ['Car Key Made'] }, { job_type }), false);
+  }
+  for (const job_type of ['Car Lockout', 'House Lockout', 'Bedroom Lockouts', 'Bedroom lock-out', 'Commercial lockout']) {
+    assert.ok(qualified({ name: 'Benson' }, { job_type }));
+    assert.equal(qualified({ name: 'Ben', skills: [job_type] }, { job_type }), false);
+  }
+  assert.equal(dispatchRule({ job_type: 'High Security Car Key', car_model: '2006 Volkswagen Jetta' }).code, 'ASK_OFFICE');
+});

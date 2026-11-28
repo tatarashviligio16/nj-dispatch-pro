@@ -3,7 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   day as date, activeStatuses as active, terminalStatuses, jobKind, dispatchRule,
   blocksDispatch, isUrgent, qualified, technicianAvailable, rankRoutes,
-  confirmationDue, duplicateCandidates, rosterAddressKey, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, lockoutRouteCanBeRecommended
+  confirmationDue, duplicateCandidates, rosterAddressKey, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, requiredTechnicians
 } from './dispatch-rules.js';
 
 let db;
@@ -259,7 +259,7 @@ function onlineTechnicians() {
 function eligibleTechnicians(job, online = onlineTechnicians()) {
   if (blocksDispatch(job)) return [];
   return online.filter(t => job.office_approved && job.office_technician_id
-    ? t.id === job.office_technician_id
+    ? t.id === job.office_technician_id && (!requiredTechnicians(job) || qualified(t, job))
     : qualified(t, job)
   ).sort((a, b) => workload(a.id, job.id) - workload(b.id, job.id));
 }
@@ -528,12 +528,9 @@ async function smartDispatch(job) {
       };
     });
   const eligibleRoutes = rankRoutes(routes.filter(route => eligibleIds.has(route.id)), job);
-  const results = eligibleRoutes.filter(route => lockoutRouteCanBeRecommended(route, job));
-  const comparison = [
-    ...routes.filter(route => !eligibleIds.has(route.id)),
-    ...eligibleRoutes.filter(route => !lockoutRouteCanBeRecommended(route, job))
-      .map(route => ({ ...route, lockoutLimitExceeded: true }))
-  ].sort((a, b) => a.eta_minutes - b.eta_minutes || a.name.localeCompare(b.name));
+  const results = eligibleRoutes;
+  const comparison = routes.filter(route => !eligibleIds.has(route.id))
+    .sort((a, b) => a.eta_minutes - b.eta_minutes || a.name.localeCompare(b.name));
 
   const routed = new Set(routes.map(route => route.id));
   for (const t of online) {
@@ -701,7 +698,7 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
       if (!results.length) {
         const warning = el(
           'p',
-          'No recommended technician found for this job'
+          blocksDispatch(job) ? dispatchRule(job).reason : 'No recommended technician found for this job'
         );
 
         warning.style.color = '#d0bd94';
@@ -864,15 +861,6 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
               ' miles · Driving ETA: ' + approximate + route.eta_minutes + ' min'),
             el('p', 'Starting location: ' + route.location.matched_address)
           );
-          if (route.lockoutLimitExceeded) {
-            card.append(el('p', 'Green Tech · lockout arrival over 20 min'));
-            const selectRoute = button('Assign to ' + route.name, () => chooseRoute(route, selectRoute));
-            if (!technicianSelect) {
-              selectRoute.setAttribute('aria-pressed', 'false');
-              previewButtons.push(selectRoute);
-            }
-            card.append(selectRoute);
-          }
           other.append(card);
         }
         output.append(other);
@@ -1168,7 +1156,8 @@ function addJobDetails(card, job, rule) {
   if (rule?.code === 'ASK_OFFICE' && !job.technician_id) {
     const techLabel = el('label', 'Technician named by Office (optional) ');
     const officeTech = select([['', 'Office did not name a technician'], ...techs
-      .filter(t => t.active).map(t => [t.id, t.name])], job.office_technician_id || '');
+      .filter(t => t.active && (!requiredTechnicians(job) || qualified(t, job)))
+      .map(t => [t.id, t.name])], job.office_technician_id || '');
     techLabel.append(officeTech);
     details.append(techLabel, button(job.office_approved ? 'Update Office instructions' : 'Record Office approval', async () => {
       await updateJob(job, { office_approved: true, office_technician_id: officeTech.value || null });
