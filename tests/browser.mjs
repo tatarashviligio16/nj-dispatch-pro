@@ -10,7 +10,8 @@ const tables = {
   jobs: [],
   technicians: [{ id: 'ben', name: 'Ben', active: true, skills: ['Car Lockout'],
     base_location: 'Lyndhurst 07071', whatsapp_phone: '19735550100' }],
-  companies: [{ id: 'co', name: 'American Services' }],
+  companies: [{ id: 'co', name: 'American Services' }, { id: 'lucky', name: 'LUCKY LOCKSMITH LLC' },
+    { id: 'yogev', name: 'Yogev 24/7 Locksmith' }],
   daily_roster: []
 };
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York',
@@ -185,6 +186,28 @@ try {
   });
   await possibleDuplicate.getByRole('button', { name: 'Reviewed — not duplicate' }).waitFor();
   await possibleDuplicate.getByText(/Possible duplicate: TEST-2018/).waitFor();
+
+  await page.getByPlaceholder('Paste company message').fill([
+    'LUCKY LOCKSMITH LLC', 'PDL BB202', 'N #A08119', 'Ph 2015550100 8237',
+    'Addr 285 7th Street, Jersey City, NJ 07302', 'Desc Home lock change',
+    'Job Residential Rekey/Lock Change', 'Details Change 1 lock'
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Parse & review' }).click();
+  const review = page.locator('.job-review');
+  assert.equal(await review.getByLabel('Job ID').inputValue(), 'BB202');
+  assert.equal(await review.getByLabel('Address').inputValue(), '285 7th Street, Jersey City, NJ 07302');
+  assert.equal(await review.getByLabel('Service', { exact: true }).inputValue(), 'Home lock change');
+  assert.equal(await review.getByLabel('Phone').inputValue(), '2015550100 8237');
+  await review.getByRole('button', { name: 'Save new job' }).click();
+  await page.getByRole('heading', { name: 'BB202 · Home lock change' }).waitFor();
+
+  await page.getByPlaceholder('Paste company message').fill(
+    '24/7 Locksmith: New job #CC303 Cx (201) 555-0100, 283 Monroe Street, Passaic, NJ 07055 House Lockout.');
+  await page.getByRole('button', { name: 'Parse & review' }).click();
+  assert.equal(await review.getByLabel('Company').inputValue(), 'yogev');
+  assert.equal(await review.getByLabel('Job ID').inputValue(), 'CC303');
+  assert.match(await review.getByLabel('Service', { exact: true }).inputValue(), /^House Lockout/);
+  assert.equal(await review.getByLabel('Address').inputValue(), '283 Monroe Street, Passaic, NJ 07055');
 
   await page.locator('#logout').click();
   await page.getByRole('button', { name: 'Sign in' }).waitFor();

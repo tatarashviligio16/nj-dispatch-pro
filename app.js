@@ -202,12 +202,17 @@ function parse(raw) {
     ) || ''
   );
 
+  const luckyLine = labels => company === 'LUCKY LOCKSMITH LLC'
+    ? get(new RegExp('^[ \\t]*(?:' + labels + ')(?:[ \\t]*[:#-][ \\t]*|[ \\t]+)([^\\n]+)', 'im'))
+    : '';
+
   const id =
+    luckyLine('PDL') ||
     line('Job ID|Job Number|Job No\\.?|PDL|Job|Ticket ID|Order ID') ||
     get(/New job\s*#\s*([\w-]+)/i);
 
   let address =
-    line('Address|Addr|Service Address|Location') ||
+    line('Address|Addr|Service Address|Location') || luckyLine('Addr') ||
     get(/Cx\s*\(?[\d)\s-]+,\s*(.+?NJ\s*\d{5})/i);
 
   address =
@@ -229,17 +234,17 @@ function parse(raw) {
     id,
     address,
     type:
-      line('Job Type|Service|Service Type|Desc|Description') ||
+      line('Job Type|Service|Service Type|Desc|Description') || luckyLine('Desc|Job') ||
       get(/NJ\s*\d{5}\s+(.+?)(?:\. Reply|$)/i),
     name: line('Name|Customer|Customer Name|Client|Client Name'),
     phone:
-      line('Phone1|Phone|Ph|Customer Phone|Tel|Telephone') ||
+      line('Phone1|Phone|Ph|Customer Phone|Tel|Telephone') || luckyLine('Ph') ||
       get(/Cx\s*([\d()\s-]+),/i),
     car: line('Car Type|Vehicle|Car|Vehicle Model|Car Model') ||
       get(/\b((?:19|20)\d{2}[ \t]+(?:Acura|Audi|BMW|Buick|Cadillac|Chevrolet|Chevy|Chrysler|Dodge|Ford|GMC|Honda|Hyundai|Infiniti|Jeep|Kia|Lexus|Lincoln|Mazda|Mercedes(?:-Benz)?|Mitsubishi|Nissan|Ram|Subaru|Tesla|Toyota|Volkswagen|Volvo)\b)/i),
     apt: line('Suite|Unit|Apt|Apartment'),
     price: line('Price|Amount|Quote'),
-    notes: line('Notes|Note|Comments')
+    notes: line('Notes|Note|Comments') || luckyLine('Details')
   };
 }
 
