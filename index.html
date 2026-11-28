@@ -634,6 +634,71 @@ button:disabled {
 
 /* Dispatch actions and report layout */
 
+.job-archives,
+.job-feed {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.job-archives > details {
+  margin: 0 0 8px;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0 12px;
+}
+
+.job-archives > details > summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.job-archives > details[open] > summary {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.job-feed > h2 {
+  margin: 18px 0 12px;
+}
+
+.job-card[data-status="ASSIGNED"] .job-state {
+  color: #bfdbfe;
+  background: #1e3a5f;
+}
+
+.job-card[data-status="ACCEPTED"] .job-state,
+.job-card[data-status="COMPLETED"] .job-state {
+  color: #bbf7d0;
+  background: #173c2b;
+}
+
+.job-card[data-status="NO_ANSWER"] .job-state,
+.job-card[data-status="ON_HOLD"] .job-state {
+  color: #fde68a;
+  background: #3d341b;
+}
+
+.job-card[data-status="CANCELLED"] .job-state {
+  color: #fecaca;
+  background: #47282d;
+}
+
+.job-controls label select {
+  display: block;
+  width: 100%;
+}
+
+.job-controls button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+
 :focus-visible {
   outline: 2px solid #93c5fd;
   outline-offset: 3px;
@@ -745,6 +810,9 @@ button:disabled {
   }
 
   .job-controls button,
+  .job-controls select,
+  .job-card > button,
+  .smart-dispatch button,
   nav button {
     min-height: 44px;
   }

@@ -141,6 +141,9 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await page.locator('[data-tab="jobs"]').click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.setViewportSize({ width: 320, height: 720 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  assert.equal(await job.getByRole('button', { name: 'Assign', exact: true }).count(), 0);
 
   await job.getByLabel('Job status').selectOption('CANCELLED');
   await job.getByLabel('Cancellation reason').selectOption('NO_HELP_NEEDED');

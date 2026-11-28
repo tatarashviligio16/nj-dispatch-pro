@@ -1054,6 +1054,7 @@ function addJobDetails(card, job, rule) {
 function renderJob(container, j) {
   const a = el('article');
   a.className = 'job-card';
+  a.dataset.status = j.status;
   const header = el('header');
   const title = el('div');
   title.append(el('h2', j.external_job_id + ' · ' + j.job_type), el('p', j.address));
@@ -1209,7 +1210,7 @@ function renderJob(container, j) {
     const assignment = el('div');
     assignment.className = 'job-controls';
     assignment.append(ts, assignButton);
-    a.append(assignment);
+    if (j.status === 'NEW') a.append(assignment);
     const availableStatuses = statuses.filter(status => status !== 'DUPLICATE' &&
       (!reactivatedHold || ['ON_HOLD', 'CANCELLED'].includes(status)) &&
       (status !== 'ASSIGNED' || j.status === 'ASSIGNED') &&
@@ -1226,7 +1227,9 @@ function renderJob(container, j) {
     }
     const statusControls = el('div');
     statusControls.className = 'job-controls';
-    statusControls.append(st);
+    const statusLabel = el('label', 'Job status ');
+    statusLabel.append(st);
+    statusControls.append(statusLabel);
     const reason = select([['', 'Choose reason'], ...cancellationReasons], '');
     const reasonLabel = el('label', 'Cancellation reason ');
     reasonLabel.append(reason);
@@ -1241,7 +1244,8 @@ function renderJob(container, j) {
     showStatusFields();
     statusControls.append(button('Update status', async () => {
       await setJobStatus(j, st.value, reason.value.trim(), schedule.value.trim());
-    }), createWhatsAppButton(j));
+    }));
+    if (active.includes(j.status) || reactivatedHold) statusControls.append(createWhatsAppButton(j));
     a.append(statusControls);
     if (j.status === 'ASSIGNED') {
       a.append(button('Record K · accepted', () => setJobStatus(j, 'ACCEPTED')));
@@ -2215,7 +2219,9 @@ function render() {
 
     const open = jobs.filter(job => !terminalStatuses.includes(job.status));
     open.sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)));
-    for (const job of open) renderJob(c, job);
+    const archives = el('section');
+    archives.className = 'job-archives';
+    archives.setAttribute('aria-label', 'Job archives');
     for (const [status, label] of [
       ['COMPLETED', 'Closed jobs'], ['CANCELLED', 'Cancelled jobs'], ['DUPLICATE', 'Duplicate jobs']
     ]) {
@@ -2227,8 +2233,16 @@ function render() {
         if (!archived.length) history.append(el('p', 'No jobs'));
         for (const job of archived) renderJob(history, job);
       });
-      c.append(history);
+      archives.append(history);
     }
+    c.append(archives);
+    const feed = el('section');
+    feed.className = 'job-feed';
+    const heading = el('h2', 'Open jobs (' + open.length + ')');
+    feed.append(heading);
+    if (!open.length) feed.append(el('p', 'No open jobs'));
+    for (const job of open) renderJob(feed, job);
+    c.append(feed);
 
   } else if (tab === 'roster') {
     renderRoster(c);
