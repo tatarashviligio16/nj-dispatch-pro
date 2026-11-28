@@ -154,3 +154,20 @@ test('a technician city and ZIP resolves to an approximate point without enablin
   assert.notEqual((await exactOnly.json()).area_match, true);
   assert.equal(fetch.mock.calls.filter(call => String(call.arguments[0]).includes('zippopotam')).length, 2);
 });
+
+test('lockout access and regional preferences follow dispatch instructions', () => {
+  const job = { job_type: 'Car lockout' };
+  assert.ok(qualified({ name: 'Benson', skills: [] }, job));
+  assert.ok(qualified({ name: 'Efi', skills: [] }, job));
+  assert.ok(qualified({ name: 'Ben', skills: [] }, carKey('2017 Honda')));
+  assert.equal(qualified({ name: 'Ofek', skills: [] }, { job_type: 'Lock rekey' }), false);
+  const routes = ['Osher', 'Ofek', 'Amir', 'Liron', 'Yuval', 'Efi'].map(name => ({
+    name, wait: 0, eta_minutes: 15
+  }));
+  assert.equal(rankRoutes(routes, { ...job, dispatch_area: 'NEWARK_NORTH' })[0].name, 'Osher');
+  assert.equal(rankRoutes(routes, { ...job, dispatch_area: 'NEWARK_SOUTH' })[0].name, 'Yuval');
+  assert.equal(rankRoutes(routes, { ...carKey('2017 Honda'), address: 'Main St, Lyndhurst NJ 07071' })[0].name, 'Liron');
+  assert.ok(['Amir', 'Ofek', 'Osher'].includes(rankRoutes(routes, {
+    ...job, address: 'Main St, New York, NY 10001'
+  })[0].name));
+});

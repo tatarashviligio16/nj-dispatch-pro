@@ -1030,7 +1030,8 @@ function addJobDetails(card, job, rule) {
   remaining.min = '0';
   remaining.max = '720';
   const area = select([['', 'From address'], ['NEWARK', 'Newark'], ['NEWARK_NORTH', 'Newark north'],
-    ['SOUTH', 'South Jersey'], ['OTHER', 'Other']], job.dispatch_area || '');
+    ['NEWARK_SOUTH', 'Newark south'], ['LYNDHURST', 'Lyndhurst area'],
+    ['NEW_YORK', 'New York area'], ['SOUTH', 'South Jersey'], ['OTHER', 'Other']], job.dispatch_area || '');
   const areaLabel = el('label', 'Routing area ');
   areaLabel.append(area);
   details.append(areaLabel);

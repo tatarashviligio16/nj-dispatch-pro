@@ -57,8 +57,11 @@ export function isUrgent(job) {
 
 export function qualified(technician, job) {
   const kind = jobKind(job.job_type);
-  if (kind === 'REKEY') return rekeyTechnicians.includes(technician.name.trim().toLowerCase());
-  return !!kind && (technician.skills || []).some(skill => jobKind(skill) === kind);
+  const name = technician.name.trim().toLowerCase();
+  if (kind === 'REKEY') return rekeyTechnicians.includes(name);
+  if (kind === 'CAR_LOCKOUT') return true;
+  return !!kind && (greenTechnicians.includes(name) ||
+    (technician.skills || []).some(skill => jobKind(skill) === kind));
 }
 
 export function technicianAvailable(technician, roster, now = new Date()) {
@@ -72,17 +75,29 @@ export function technicianAvailable(technician, roster, now = new Date()) {
 export function rankRoutes(routes, job) {
   const kind = jobKind(job.job_type);
   const lockoutPriority = isUrgent(job) || kind === 'CAR_LOCK_CHANGE';
+  const address = job.address || '';
+  let area = job.dispatch_area;
+  if (!area) {
+    if (/\bNY\s*,?\s*\d{5}\b|\bNew York\s*,?\s*\d{5}\b/i.test(address)) area = 'NEW_YORK';
+    else if (/\blyndhurst\b/i.test(address)) area = 'LYNDHURST';
+    else if (/\bnewark\b/i.test(address)) area = 'NEWARK';
+  }
+  const carKey = kind === 'CAR_KEY';
+  const regional = {
+    NEWARK_NORTH: ['osher'],
+    NEWARK: carKey ? ['ofek'] : lockoutPriority ? ['amir'] : [],
+    NEWARK_SOUTH: carKey ? ['liron'] : lockoutPriority ? ['yuval'] : [],
+    SOUTH: carKey ? ['liron'] : lockoutPriority ? ['yuval'] : [],
+    LYNDHURST: carKey ? ['liron'] : [],
+    NEW_YORK: ['osher', 'ofek', 'amir']
+  }[area] || [];
   return routes.map(route => {
     const eta = route.eta_minutes + route.wait;
-    const green = greenTechnicians.includes(route.name.toLowerCase());
-    const preferred = kind === 'CAR_KEY' ? green : !lockoutPriority || !green;
-    const area = job.dispatch_area || (/\bnewark\b/i.test(job.address || '') ? 'NEWARK' : '');
-    const regional = area === 'NEWARK' || area === 'NEWARK_NORTH'
-      ? (kind === 'CAR_KEY' ? 'ofek' : lockoutPriority ? 'amir' : '')
-      : area === 'SOUTH' ? (kind === 'CAR_KEY' ? 'liron' : lockoutPriority ? 'yuval' : '') : '';
     const name = route.name.toLowerCase();
-    const regionalPreference = name === regional || (area === 'NEWARK_NORTH' && name === 'osher');
-    const score = eta + (preferred ? 0 : 10) - (regionalPreference ? 8 : 0);
+    const green = greenTechnicians.includes(name);
+    const preferred = carKey ? green : !lockoutPriority || !green;
+    const regionalPreference = regional.includes(name);
+    const score = eta + (preferred || regionalPreference ? 0 : 10) - (regionalPreference ? 8 : 0);
     return { ...route, eta, score };
   }).sort((a, b) => Number(a.eta > 45) - Number(b.eta > 45) ||
     a.score - b.score || a.eta - b.eta || a.name.localeCompare(b.name));

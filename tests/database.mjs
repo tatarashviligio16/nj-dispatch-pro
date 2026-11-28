@@ -126,6 +126,14 @@ try {
     await clean.exec("update public.daily_roster set status='WORKING'");
     await assignNamed('Named by Office');
     assert.equal((await clean.query("select status from public.jobs where external_job_id='OFFICE'")).rows[0].status,'ASSIGNED');
+    await clean.exec('reset role');
+    await clean.exec(await readFile(new URL(
+      '../supabase/migrations/20261128160000_dispatch_area_preferences.sql', import.meta.url), 'utf8'));
+    await clean.exec(`set role authenticated;
+      update public.jobs set dispatch_area='NEWARK_SOUTH' where external_job_id='DEMO';
+      update public.jobs set duplicate_review='CLEAR', status='ASSIGNED',
+        technician_id=(select id from public.technicians where name='Other') where external_job_id='DEMO';`);
+    assert.equal((await clean.query("select status from public.jobs where external_job_id='DEMO'")).rows[0].status,'ASSIGNED');
   } finally {
     await clean.close();
   }

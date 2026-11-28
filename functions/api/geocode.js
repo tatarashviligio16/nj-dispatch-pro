@@ -156,7 +156,7 @@ export async function onRequestPost({ request, env }) {
 
   try {
     if (body.allowArea === true) {
-      const area = address.match(/^([a-z][a-z .'-]*?)[, ]+(?:(NJ|NY|PA|CT|DE)[, ]+)?(\d{5})(?:-\d{4})?$/i);
+      const area = address.replace(/[, ]+(?:USA|United States)$/i, '').match(/^([a-z][a-z .'-]*?)[, ]+(?:(NJ|NY|PA|CT|DE)[, ]+)?(\d{5})(?:-\d{4})?$/i);
       if (area) return await lookupArea(area[1].trim(), area[2]?.toUpperCase(), area[3]);
     }
     const input = parseAddress(address);
