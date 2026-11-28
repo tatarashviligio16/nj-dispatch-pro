@@ -123,7 +123,7 @@ try {
     'Company: American Services', 'Job ID: TEST-2018', 'Address: 920 Broad St, Newark NJ 07102',
     'Service: Car Key Made', 'Customer: Test Customer', 'Phone: 9735550100', '2018 Honda Civic'
   ].join('\n'));
-  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByRole('button', { name: 'Find technicians' }).click();
   await page.getByRole('button', { name: 'Save new job' }).click();
   const job = page.locator('article').filter({ hasText: 'TEST-2018' });
   await job.getByText('ASK OFFICE', { exact: false }).waitFor();
@@ -200,7 +200,7 @@ try {
     'Company: American Services', 'Job ID: POSSIBLE-DUP', 'Address: 920 Broad St, Newark NJ 07102',
     'Service: Car Key Made', '2018 Honda Civic'
   ].join('\n'));
-  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByRole('button', { name: 'Find technicians' }).click();
   await page.getByRole('button', { name: 'Save new job' }).click();
   const possibleDuplicate = page.locator('article').filter({
     has: page.getByRole('heading', { name: /POSSIBLE-DUP/ })
@@ -213,7 +213,7 @@ try {
     'Addr 285 7th Street, Jersey City, NJ 07302', 'Desc Home lock change',
     'Job Residential Rekey/Lock Change', 'Details Change 1 lock'
   ].join('\n'));
-  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByRole('button', { name: 'Find technicians' }).click();
   const review = page.locator('.job-review');
   assert.equal(await review.getByLabel('Job ID').inputValue(), 'BB202');
   assert.equal(await review.getByLabel('Address').inputValue(), '285 7th Street, Jersey City, NJ 07302');
@@ -230,7 +230,7 @@ try {
 
   await page.getByPlaceholder('Paste company message').fill(
     '24/7 Locksmith: New job #CC303 Cx (201) 555-0100, 283 Monroe Street, Passaic, NJ 07055 House Lockout.');
-  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByRole('button', { name: 'Find technicians' }).click();
   assert.equal(await review.getByLabel('Company').inputValue(), 'yogev');
   assert.equal(await review.getByLabel('Job ID').inputValue(), 'CC303');
   assert.match(await review.getByLabel('Service', { exact: true }).inputValue(), /^House Lockout/);
@@ -238,7 +238,7 @@ try {
 
   await page.getByPlaceholder('Paste company message').fill(
     '24/7 Locksmith: New job #NY404 Cx (212) 555-0101, 40 Sample St, New York, NY 10021 Car Lockout.');
-  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByRole('button', { name: 'Find technicians' }).click();
   assert.equal(await review.getByLabel('Job ID').inputValue(), 'NY404');
   assert.match(await review.getByLabel('Service', { exact: true }).inputValue(), /^Car Lockout/);
   assert.equal(await review.getByLabel('Address').inputValue(), '40 Sample St, New York, NY 10021');
@@ -247,7 +247,10 @@ try {
     'American Services', 'Job ID: INCOMPLETE-ADDR',
     'Address: Walnut Street, Elizabeth, NJ 07201', 'Job Type: Car Lockout'
   ].join('\n'));
-  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByPlaceholder('Paste company message').dispatchEvent('paste');
+  await review.getByText(/Estimated arrival: .* min/).first().waitFor();
+  assert.equal(await review.getByLabel('Address').isVisible(), false);
+  assert.equal(await page.getByRole('heading', { name: 'INCOMPLETE-ADDR · Car Lockout' }).count(), 0);
   await review.getByText(/Street-level routing/).waitFor();
   await review.getByRole('button', { name: 'Save new job' }).click();
   const incomplete = page.locator('article').filter({ hasText: 'INCOMPLETE-ADDR' });
@@ -265,7 +268,7 @@ try {
     'American Services', 'Job ID: ASK-COMPANY-FIRST',
     'Address: 60 Broad St, Newark, NJ 07102', 'Job Type: Car Ignition key'
   ].join('\n'));
-  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await page.getByRole('button', { name: 'Find technicians' }).click();
   await review.getByRole('button', { name: 'Save new job' }).click();
   await page.getByText(/ASK COMPANY · Confirm vehicle/).waitFor();
   assert.match(await page.locator('.job-feed article').first().getByRole('heading', { level: 2 }).textContent(),

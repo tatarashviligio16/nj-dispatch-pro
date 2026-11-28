@@ -660,7 +660,7 @@ function routeTechGroup(name) {
   return groups.find(group => group.names.some(tech => tech.toLowerCase() === name.trim().toLowerCase()))?.type || '';
 }
 
-function createSmartDispatchPanel(job, technicianSelect) {
+function createSmartDispatchPanel(job, technicianSelect = null) {
   const panel = el('section');
   panel.className = 'smart-dispatch';
 
@@ -670,7 +670,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
   const output = el('div');
 
-  const btn = button('Smart Dispatch', async () => {
+  const btn = button(technicianSelect ? 'Smart Dispatch' : 'Refresh estimates', async () => {
     btn.disabled = true;
 
     output.replaceChildren(
@@ -743,6 +743,16 @@ function createSmartDispatchPanel(job, technicianSelect) {
           r.location?.accuracy !== 'EXACT' || destination.accuracy !== 'EXACT';
 
         const prefix = approximate ? '~' : '';
+
+        if (!technicianSelect) {
+          card.append(
+            el('h3', r.name + (outOfArea ? ' · OOA' : '')),
+            el('p', 'Estimated arrival: ' + prefix + r.eta + ' min · Driving: ' +
+              prefix + r.eta_minutes + ' min · ' + prefix + r.miles.toFixed(2) + ' miles')
+          );
+          output.append(card);
+          return;
+        }
 
         card.append(
           el('h3',
@@ -892,6 +902,7 @@ function createSmartDispatchPanel(job, technicianSelect) {
 
   btn.classList.add('primary-action');
   panel.append(btn, output);
+  if (!technicianSelect) btn.click();
   return panel;
 }
 
@@ -907,13 +918,17 @@ function renderNewJob(container, handoff = false) {
   raw.placeholder = handoff ? 'Paste handoff message (optional)' : 'Paste company message';
   raw.setAttribute('aria-label', 'Company message');
 
-  s.append(raw, button(handoff ? 'Review handoff job' : 'Parse & review', () => {
-    const p = parse(raw.value);
+  const reviewMessage = () => {
+    const message = raw.value;
+    if (!handoff && !message.trim()) throw Error('Paste a company message first.');
+    const p = parse(message);
 
     s.querySelector('.job-review')?.remove();
 
     const f = el('section');
     f.className = 'job-review';
+    const details = handoff ? f : el('details');
+    if (!handoff) details.append(el('summary', 'Edit job details'));
 
     const co = select(
       [
@@ -930,29 +945,30 @@ function renderNewJob(container, handoff = false) {
     );
 
     const fields = {
-      external_job_id: field(f, 'Job ID', p.id),
-      address: field(f, 'Address', p.address),
-      job_type: field(f, 'Service', p.type),
-      customer_name: field(f, 'Customer', p.name),
-      customer_phone: field(f, 'Phone', p.phone),
-      apartment: field(f, 'Unit', p.apt),
-      car_model: field(f, 'Vehicle', p.car)
+      external_job_id: field(details, 'Job ID', p.id),
+      address: field(details, 'Address', p.address),
+      job_type: field(details, 'Service', p.type),
+      customer_name: field(details, 'Customer', p.name),
+      customer_phone: field(details, 'Phone', p.phone),
+      apartment: field(details, 'Unit', p.apt),
+      car_model: field(details, 'Vehicle', p.car)
     };
 
     const companyLabel = el('label', 'Company ');
     companyLabel.append(co);
-    f.prepend(companyLabel);
+    if (handoff) f.prepend(companyLabel);
+    else details.insertBefore(companyLabel, details.children[1]);
 
-    fields.quoted_price = field(f, 'Quoted price', p.price);
-    fields.dispatch_notes = field(f, 'Notes', p.notes);
+    fields.quoted_price = field(details, 'Quoted price', p.price);
+    fields.dispatch_notes = field(details, 'Notes', p.notes);
 
     const missing = [
       !co.value && 'Company',
       !p.id && 'Job ID',
       !p.address && 'Address',
       !p.type && 'Service',
-      !p.name && 'Customer',
-      !p.phone && 'Phone'
+      handoff && !p.name && 'Customer',
+      handoff && !p.phone && 'Phone'
     ].filter(Boolean);
 
     if (missing.length) {
@@ -982,6 +998,28 @@ function renderNewJob(container, handoff = false) {
       f.append(techLabel, statusLabel);
     }
 
+    if (!handoff) {
+      const estimates = el('div');
+      const showEstimates = () => {
+        const draft = {
+          address: fields.address.value.trim(),
+          job_type: fields.job_type.value.trim(),
+          car_model: fields.car_model.value.trim()
+        };
+        if (!draft.address || !draft.job_type) {
+          estimates.replaceChildren(el('p', 'Enter an address and service to find technicians.'));
+          return;
+        }
+        estimates.replaceChildren(createSmartDispatchPanel(draft));
+      };
+      details.open = missing.length > 0;
+      f.append(estimates, details);
+      for (const input of [fields.address, fields.job_type, fields.car_model]) {
+        input.addEventListener('change', showEstimates);
+      }
+      showEstimates();
+    }
+
     f.append(button(handoff ? 'Save handoff job' : 'Save new job', async () => {
       const j = Object.fromEntries(
         Object.entries(fields).map(([k, v]) => [
@@ -1002,7 +1040,7 @@ function renderNewJob(container, handoff = false) {
       }
 
       j.company_id = co.value;
-      j.raw_message = raw.value;
+      j.raw_message = message;
       const exact = jobs.find(x => x.company_id === j.company_id &&
         x.external_job_id.trim().toLowerCase() === j.external_job_id.toLowerCase());
       if (exact) throw Error('This originating company job ID already exists.');
@@ -1026,7 +1064,15 @@ function renderNewJob(container, handoff = false) {
     }));
 
     s.append(f);
-  }));
+  };
+
+  s.append(raw, button(handoff ? 'Review handoff job' : 'Find technicians', reviewMessage));
+  if (!handoff) {
+    raw.addEventListener('input', () => s.querySelector('.job-review')?.remove());
+    raw.addEventListener('paste', () => setTimeout(() => {
+      if (raw.isConnected && raw.value.trim() && !s.querySelector('.job-review')) reviewMessage();
+    }, 0));
+  }
 
   container.append(s);
 }
