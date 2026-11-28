@@ -2056,13 +2056,62 @@ function jerseyRosterCard(t, type, name) {
     );
   }
 
+  const saveStops = async stops => {
+    if (loadedDate !== date()) {
+      await load();
+      throw Error('New work day. Open Current jobs again.');
+    }
+    if (r) {
+      const previous = '{' + handoffStops.map(address =>
+        '"' + address.replace(/["\\]/g, '\\$&') + '"'
+      ).join(',') + '}';
+      const updated = check(await db.from('daily_roster').update({ handoff_stops: stops })
+        .eq('technician_id', t.id).eq('work_date', loadedDate)
+        .eq('handoff_stops', previous).select('technician_id'));
+      if (!updated.length) {
+        await load();
+        throw Error('Current jobs changed. Review the refreshed list and try again.');
+      }
+    } else {
+      const inserted = check(await db.from('daily_roster').upsert({
+        technician_id: t.id, work_date: loadedDate,
+        status: normalizedRosterStatus(r), handoff_stops: stops
+      }, { onConflict: 'technician_id,work_date', ignoreDuplicates: true }).select('technician_id'));
+      if (!inserted.length) {
+        await load();
+        throw Error('Current jobs changed. Review the refreshed list and try again.');
+      }
+    }
+    await load();
+    msg(t.name + ' — current jobs saved');
+  };
+
+  const currentJobs = el('section');
+  currentJobs.append(meta('CURRENT JOBS'));
   if (handoffStops.length) {
     const list = el('ol');
     list.className = 'tech-address';
     list.style.paddingInlineStart = '2rem';
-    for (const address of handoffStops) list.append(el('li', address));
-    card.append(meta('JOBS FROM PREVIOUS SHIFT'), list);
+    handoffStops.forEach((address, index) => {
+      const row = el('li');
+      const remove = button('Remove', () => saveStops(handoffStops.filter((_, i) => i !== index)));
+      remove.setAttribute('aria-label', 'Remove ' + address);
+      row.append(el('span', address + ' '), remove);
+      list.append(row);
+    });
+    currentJobs.append(list);
   }
+  const editStops = el('details');
+  editStops.append(el('summary', handoffStops.length ? 'Edit addresses' : 'Add addresses'));
+  const stopLabel = el('label', 'One address per line, in order');
+  const stopInput = el('textarea');
+  stopInput.rows = 3;
+  stopInput.style.minHeight = '6rem';
+  stopInput.value = handoffStops.join('\n');
+  stopLabel.append(stopInput);
+  editStops.append(stopLabel, button('Save addresses', () => saveStops(parseHandoffStops(stopInput.value))));
+  currentJobs.append(editStops);
+  card.append(currentJobs);
 
   const activeJobs = jobs.filter(j =>
     j.technician_id === t.id &&
@@ -2146,13 +2195,6 @@ function jerseyRosterCard(t, type, name) {
   start.type = 'time';
 
   const current = field(details, 'Confirmed current location', r?.current_location || '');
-  const stopLabel = el('label', 'Jobs from previous shift · one address per line, in order');
-  const stopInput = el('textarea');
-  stopInput.rows = 3;
-  stopInput.style.minHeight = '6rem';
-  stopInput.value = handoffStops.join('\n');
-  stopLabel.append(stopInput);
-  details.append(stopLabel);
   details.append(
     button('Save check-in', async () => {
       if (loadedDate !== date()) {
@@ -2160,14 +2202,11 @@ function jerseyRosterCard(t, type, name) {
         throw Error('New work day. Please enter check-in again.');
       }
 
-      const stops = parseHandoffStops(stopInput.value);
-      const stopsChanged = JSON.stringify(stops) !== JSON.stringify(handoffStops);
       check(
         await db.from('daily_roster').upsert({
           technician_id: t.id,
           work_date: loadedDate,
           status: normalizedRosterStatus(r),
-          ...(stopsChanged && { handoff_stops: stops }),
           start_location: loc.value.trim(),
           current_location: current.value.trim() || null,
           location_updated_at: current.value.trim() && current.value.trim() !== r?.current_location
