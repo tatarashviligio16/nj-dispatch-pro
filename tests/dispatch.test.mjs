@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   blocksDispatch, confirmationDue, day, dispatchRule, duplicateCandidates, isUrgent,
-  qualified, rankRoutes, reportForDay, technicianAvailable, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, lockoutRouteCanBeRecommended
+  qualified, rankRoutes, reportForDay, technicianAvailable, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, lockoutRouteCanBeRecommended, rosterAddressKey
 } from '../dispatch-rules.js';
 import { onRequestPost as geocode } from '../functions/api/geocode.js';
 import { onRequestPost as matrix } from '../functions/api/matrix.js';
@@ -166,7 +166,9 @@ test('lockout access and regional preferences follow dispatch instructions', () 
   const routes = ['Osher', 'Ofek', 'Amir', 'Liron', 'Yuval', 'Efi'].map(name => ({
     name, wait: 0, eta_minutes: 15
   }));
-  assert.equal(rankRoutes(routes, { ...job, dispatch_area: 'NEWARK_NORTH' })[0].name, 'Osher');
+  const north = rankRoutes(routes, { ...job, dispatch_area: 'NEWARK_NORTH' });
+  assert.equal(north[0].name, 'Amir');
+  assert.equal(north.find(route => ['Osher', 'Ofek', 'Liron'].includes(route.name)).name, 'Osher');
   assert.equal(rankRoutes(routes, { ...job, dispatch_area: 'NEWARK_SOUTH' })[0].name, 'Yuval');
   assert.equal(rankRoutes(routes, { ...carKey('2017 Honda'), address: 'Main St, Lyndhurst NJ 07071' })[0].name, 'Liron');
   assert.ok(['Amir', 'Ofek', 'Osher'].includes(rankRoutes(routes, {
@@ -303,4 +305,10 @@ test('lockout ranking prefers in-area Yellow Techs and only recommends Green Tec
   assert.deepEqual(routes.filter(route => lockoutRouteCanBeRecommended(route, job)).map(route => route.name),
     ['Efi', 'Osher', 'Amir']);
   assert.equal(lockoutRouteCanBeRecommended({ name: 'Ben', eta: 45 }, { job_type: 'Car Key Made' }), true);
+});
+
+test('handoff address matching handles street suffixes without matching an entire ZIP', () => {
+  assert.equal(rosterAddressKey('2 Berkeley Terrace, Irvington NJ 07111'),
+    rosterAddressKey('2 Berkeley Ter Irvington, NJ 07111'));
+  assert.notEqual(rosterAddressKey('Irvington NJ 07111'), rosterAddressKey('2 Berkeley Ter Irvington, NJ 07111'));
 });

@@ -236,6 +236,13 @@ try {
   assert.match(await review.getByLabel('Service', { exact: true }).inputValue(), /^House Lockout/);
   assert.equal(await review.getByLabel('Address').inputValue(), '283 Monroe Street, Passaic, NJ 07055');
 
+  await page.getByPlaceholder('Paste company message').fill(
+    '24/7 Locksmith: New job #NY404 Cx (212) 555-0101, 40 Sample St, New York, NY 10021 Car Lockout.');
+  await page.getByRole('button', { name: 'Parse & review' }).click();
+  assert.equal(await review.getByLabel('Job ID').inputValue(), 'NY404');
+  assert.match(await review.getByLabel('Service', { exact: true }).inputValue(), /^Car Lockout/);
+  assert.equal(await review.getByLabel('Address').inputValue(), '40 Sample St, New York, NY 10021');
+
   await page.getByPlaceholder('Paste company message').fill([
     'American Services', 'Job ID: INCOMPLETE-ADDR',
     'Address: Walnut Street, Elizabeth, NJ 07201', 'Job Type: Car Lockout'

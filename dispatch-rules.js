@@ -157,6 +157,13 @@ export function confirmationDue(job, now = Date.now()) {
     now - Date.parse(job.assigned_at) >= 5 * 60_000;
 }
 
+export function rosterAddressKey(value) {
+  const aliases = { street: 'st', avenue: 'ave', drive: 'dr', road: 'rd', court: 'ct', boulevard: 'blvd', place: 'pl', lane: 'ln', terrace: 'ter', parkway: 'pkwy' };
+  return String(value ?? '').toLowerCase()
+    .replace(/\b(street|avenue|drive|road|court|boulevard|place|lane|terrace|parkway)\b/g, word => aliases[word])
+    .replace(/[^a-z0-9]/g, '');
+}
+
 export function duplicateCandidates(job, jobs) {
   const clean = value => String(value ?? '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
   const address = value => clean(String(value ?? '').toLowerCase().replace(

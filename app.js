@@ -3,7 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   day as date, activeStatuses as active, terminalStatuses, jobKind, dispatchRule,
   blocksDispatch, isUrgent, qualified, technicianAvailable, rankRoutes,
-  confirmationDue, duplicateCandidates, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, lockoutRouteCanBeRecommended
+  confirmationDue, duplicateCandidates, rosterAddressKey, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, lockoutRouteCanBeRecommended
 } from './dispatch-rules.js';
 
 let db;
@@ -205,9 +205,10 @@ function parse(raw) {
     line('Job ID|Job Number|Job No\\.?|PDL|Job|Ticket ID|Order ID') ||
     get(/New job\s*#\s*([\w-]+)/i);
 
+  const sms = raw.match(/\bCx\s*([\d()+\s.-]+),[ \t]*([^\r\n]+?\b(?:NJ|NY|PA)[ \t]*,?[ \t]*\d{5}(?:-\d{4})?)(?:[ \t]+([^\r\n]+))?/i);
   let address =
     line('Address|Addr|Service Address|Location') || luckyLine('Addr') ||
-    get(/Cx\s*\(?[\d)\s-]+,\s*(.+?NJ\s*\d{5})/i);
+    sms?.[2].trim() || '';
 
   address =
     get(/^(.+?NJ\s*\d{5})\s*-\s*full address/im) ||
@@ -229,11 +230,12 @@ function parse(raw) {
     address,
     type:
       line('Job Type|Service|Service Type|Desc|Description') || luckyLine('Desc|Job') ||
-      get(/NJ\s*\d{5}\s+(.+?)(?:\. Reply|$)/i),
+      (sms?.[3]?.replace(/\. Reply\b.*$/i, '').trim() ||
+        get(/\b(?:NJ|NY|PA)[ \t]*,?[ \t]*\d{5}(?:-\d{4})?[ \t]+(.+?)(?:\. Reply|$)/i)),
     name: line('Name|Customer|Customer Name|Client|Client Name'),
     phone:
       line('Phone1|Phone|Ph|Customer Phone|Tel|Telephone') || luckyLine('Ph') ||
-      get(/Cx\s*([\d()\s-]+),/i),
+      (sms?.[1].trim() || ''),
     car: line('Car Type|Vehicle|Car|Vehicle Model|Car Model') ||
       get(/\b((?:19|20)\d{2}[ \t]+(?:Acura|Audi|BMW|Buick|Cadillac|Chevrolet|Chevy|Chrysler|Dodge|Ford|GMC|Honda|Hyundai|Infiniti|Jeep|Kia|Lexus|Lincoln|Mazda|Mercedes(?:-Benz)?|Mitsubishi|Nissan|Ram|Subaru|Tesla|Toyota|Volkswagen|Volvo)\b)/i),
     apt: line('Suite|Unit|Apt|Apartment'),
@@ -2086,19 +2088,36 @@ function jerseyRosterCard(t, type, name) {
     msg(t.name + ' — current jobs saved');
   };
 
+  const activeJobs = jobs.filter(j =>
+    j.technician_id === t.id &&
+    active.includes(j.status)
+  );
+
   const currentJobs = el('section');
   currentJobs.append(meta('CURRENT JOBS'));
-  if (handoffStops.length) {
+  if (handoffStops.length || activeJobs.length) {
     const list = el('ol');
     list.className = 'tech-address';
     list.style.paddingInlineStart = '2rem';
+    const displayedJobs = new Set();
     handoffStops.forEach((address, index) => {
+      const key = rosterAddressKey(address);
+      const matching = activeJobs.filter(j => key && rosterAddressKey(j.address) === key && !displayedJobs.has(j.id));
+      matching.forEach(j => displayedJobs.add(j.id));
       const row = el('li');
       const remove = button('Remove', () => saveStops(handoffStops.filter((_, i) => i !== index)));
       remove.setAttribute('aria-label', 'Remove ' + address);
       row.append(el('span', address + ' '), remove);
+      for (const j of matching) {
+        row.append(meta(j.external_job_id + ' · ' + j.job_type + ' · ' + j.status));
+      }
       list.append(row);
     });
+    for (const j of activeJobs.filter(j => !displayedJobs.has(j.id))) {
+      const row = el('li', j.address);
+      row.append(meta(j.external_job_id + ' · ' + j.job_type + ' · ' + j.status));
+      list.append(row);
+    }
     currentJobs.append(list);
   }
   const editStops = el('details');
@@ -2113,10 +2132,6 @@ function jerseyRosterCard(t, type, name) {
   currentJobs.append(editStops);
   card.append(currentJobs);
 
-  const activeJobs = jobs.filter(j =>
-    j.technician_id === t.id &&
-    active.includes(j.status)
-  );
 
   card.append(
     meta(
@@ -2130,29 +2145,6 @@ function jerseyRosterCard(t, type, name) {
         : 'Not confirmed')
     )
   );
-
-  if (activeJobs.length) {
-    const jobDetails = el('details');
-
-    jobDetails.append(
-      el('summary',
-        'Active jobs (' + activeJobs.length + ')'
-      )
-    );
-
-    for (const j of activeJobs) {
-      jobDetails.append(
-        meta(
-          j.external_job_id +
-          ' · ' + j.job_type +
-          ' · ' + j.status
-        ),
-        addressBox(j.address)
-      );
-    }
-
-    card.append(jobDetails);
-  }
 
   if (r?.status === 'SLEEPING' && t.active) {
     const reminder = el('p', r.wake_called_at ? 'Wake-up call made' : 'Wake-up call pending');
