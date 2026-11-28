@@ -145,6 +145,11 @@ try {
   await job.getByRole('button', { name: 'Assign', exact: true }).click();
   await job.getByRole('button', { name: 'Record K · accepted' }).click();
   await job.getByText('ACCEPTED · Ben').waitFor();
+  assert.equal(await job.getByLabel('Job status').locator('option[value="SCHEDULED"]').count(), 0);
+  await job.getByRole('button', { name: 'More statuses' }).click();
+  assert.equal(await job.getByLabel('Job status').locator('option[value="SCHEDULED"]').count(), 1);
+  await job.getByRole('button', { name: 'Fewer statuses' }).click();
+
   await job.getByLabel('Job status').selectOption('NO_ANSWER');
   await job.getByRole('button', { name: 'Update status' }).click();
   await job.getByText(/Notify originating company/).waitFor();
@@ -243,6 +248,16 @@ try {
   await incomplete.getByLabel('Job address').fill('10 Walnut Street, Elizabeth, NJ 07201');
   await incomplete.getByRole('button', { name: 'Save job details' }).click();
   await incomplete.getByRole('button', { name: 'Smart Dispatch' }).waitFor();
+
+  await page.getByPlaceholder('Paste company message').fill([
+    'American Services', 'Job ID: ASK-COMPANY-FIRST',
+    'Address: 60 Broad St, Newark, NJ 07102', 'Job Type: Car Ignition key'
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Parse & review' }).click();
+  await review.getByRole('button', { name: 'Save new job' }).click();
+  await page.getByText(/ASK COMPANY · Confirm vehicle/).waitFor();
+  assert.match(await page.locator('.job-feed article').first().getByRole('heading', { level: 2 }).textContent(),
+    /ASK-COMPANY-FIRST/);
 
   await page.locator('#logout').click();
   await page.getByRole('button', { name: 'Sign in' }).waitFor();

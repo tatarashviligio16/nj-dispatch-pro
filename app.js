@@ -1277,9 +1277,23 @@ function renderJob(container, j) {
     const availableStatuses = statuses.filter(status => status !== 'DUPLICATE' &&
       (!reactivatedHold || ['ON_HOLD', 'CANCELLED'].includes(status)) &&
       (status !== 'ASSIGNED' || j.status === 'ASSIGNED') &&
-      ((!active.includes(status) && status !== 'COMPLETED') || active.includes(j.status)));
-    const st = select(availableStatuses.map(status =>
-      [status, status === 'NO_ANSWER' ? 'Waiting for customer (NA)' : status]), j.status);
+      ((!active.includes(status) && status !== 'COMPLETED') || active.includes(j.status)) &&
+      (j.status !== 'ASSIGNED' || !['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS', 'COMPLETED'].includes(status)));
+    const standardTransitions = {
+      NEW: [],
+      ASSIGNED: [],
+      ACCEPTED: ['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS', 'COMPLETED'],
+      ON_THE_WAY: ['ON_SITE', 'IN_PROGRESS', 'COMPLETED'],
+      ON_SITE: ['IN_PROGRESS', 'COMPLETED'],
+      IN_PROGRESS: ['COMPLETED']
+    };
+    const standard = new Set([j.status, 'NO_ANSWER', 'CANCELLED',
+      ...(standardTransitions[j.status] || ['NEW'])]);
+    const statusOptions = list => list.map(status =>
+      [status, status === 'NO_ANSWER' ? 'Waiting for customer (NA)' : status]);
+    const primaryStatuses = availableStatuses.filter(status => standard.has(status));
+    let allStatusesVisible = false;
+    const st = select(statusOptions(primaryStatuses), j.status);
     st.setAttribute('aria-label', 'Job status');
     if (j.status === 'SCHEDULED' && j.scheduled_at) {
       const reminder = el('p', 'Scheduled for ' + new Date(j.scheduled_at).toLocaleString('en-US', {
@@ -1308,6 +1322,20 @@ function renderJob(container, j) {
     statusControls.append(button('Update status', async () => {
       await setJobStatus(j, st.value, reason.value.trim(), schedule.value.trim());
     }));
+    if (availableStatuses.length > primaryStatuses.length) {
+      const more = button('More statuses', () => {
+        allStatusesVisible = !allStatusesVisible;
+        const options = select(statusOptions(allStatusesVisible ? availableStatuses : primaryStatuses), st.value);
+        const selected = options.value || j.status;
+        st.replaceChildren(...options.children);
+        st.value = selected;
+        more.textContent = allStatusesVisible ? 'Fewer statuses' : 'More statuses';
+        more.setAttribute('aria-expanded', String(allStatusesVisible));
+        showStatusFields();
+      });
+      more.setAttribute('aria-expanded', 'false');
+      statusControls.append(more);
+    }
     if (active.includes(j.status) || reactivatedHold) statusControls.append(createWhatsAppButton(j));
     a.append(statusControls);
     if (j.status === 'ASSIGNED') {
@@ -2283,7 +2311,9 @@ function render() {
     renderNewJob(c);
 
     const open = jobs.filter(job => !terminalStatuses.includes(job.status));
-    open.sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)));
+    const needsCompany = job => dispatchRule(job)?.code === 'ASK_COMPANY';
+    open.sort((a, b) => Number(needsCompany(b)) - Number(needsCompany(a)) ||
+      Number(isUrgent(b)) - Number(isUrgent(a)));
     const archives = el('section');
     archives.className = 'job-archives';
     archives.setAttribute('aria-label', 'Job archives');
