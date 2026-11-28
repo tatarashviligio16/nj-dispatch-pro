@@ -726,7 +726,7 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
           }
           technicianSelect.value = route.id;
           if (technicianSelect.value !== route.id) throw Error('Technician is no longer eligible');
-          msg(route.name + ' selected. Review and press Assign.');
+          onChoose?.(route);
           return;
         }
         for (const item of previewButtons) {
@@ -757,6 +757,7 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
           card.type = 'button';
           card.style.cssText += 'display:block;width:100%;text-align:left;cursor:pointer;';
           card.setAttribute('aria-pressed', 'false');
+          card.setAttribute('aria-label', 'Assign to ' + r.name);
           const title = el('strong', r.name + (outOfArea ? ' · OOA' : ''));
           title.className = 'route-technician-name';
           const eta = el('span', 'Estimated arrival: ' + prefix + r.eta + ' min · Driving: ' +
@@ -841,7 +842,7 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
           el('p', 'Estimated location — not live GPS')
         );
 
-        card.append(button('Select technician', () => chooseRoute(r)));
+        card.append(button('Assign to ' + r.name, () => chooseRoute(r)));
 
         output.append(card);
       });
@@ -865,7 +866,7 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
           );
           if (route.lockoutLimitExceeded) {
             card.append(el('p', 'Green Tech · lockout arrival over 20 min'));
-            const selectRoute = button('Select ' + route.name, () => chooseRoute(route, selectRoute));
+            const selectRoute = button('Assign to ' + route.name, () => chooseRoute(route, selectRoute));
             if (!technicianSelect) {
               selectRoute.setAttribute('aria-pressed', 'false');
               previewButtons.push(selectRoute);
@@ -991,10 +992,12 @@ function renderNewJob(container) {
     selected.setAttribute('aria-live', 'polite');
     let chosen = null;
     const choose = route => {
+      if (save.disabled) return;
       chosen = route;
       selected.hidden = !route;
       selected.textContent = route ? route.name + ' selected' : '';
-      save.textContent = route ? 'Save & assign to ' + route.name : 'Save new job';
+      save.textContent = route ? 'Assigning to ' + route.name + '…' : 'Save new job';
+      if (route) save.click();
     };
     const showEstimates = () => {
       choose(null);
@@ -1445,7 +1448,9 @@ function renderJob(container, j) {
       }));
     }
     if (j.status === 'NEW' && onlineTechnicians().length) {
-      a.append(createSmartDispatchPanel(j, ts));
+      a.append(createSmartDispatchPanel(j, ts, route => {
+        if (route && !assignButton.disabled) assignButton.click();
+      }));
     }
   }
 

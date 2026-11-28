@@ -138,18 +138,17 @@ try {
   await job.getByText('Estimated arrival: 14 min').waitFor();
   await job.getByText('Matched address: Lyndhurst, NJ 07071').waitFor();
   const comparison = job.locator('section').filter({
-    has: page.getByRole('heading', { name: 'Other online technicians · distance only' })
+    has: page.getByRole('heading', { name: 'Other online technicians' })
   }).last();
   await comparison.getByRole('heading', { name: 'Efi' }).waitFor();
   await comparison.getByText('Distance: 4.00 miles · Driving ETA: 12 min').waitFor();
-  assert.equal(await comparison.getByRole('button', { name: 'Select technician' }).count(), 0);
+  assert.equal(await comparison.getByRole('button', { name: /^Assign to / }).count(), 0);
   fixtureEta = 61;
   await job.getByRole('button', { name: /smart dispatch/i }).click();
   await job.getByText(/Out of Area. All eligible technicians/).waitFor();
   await job.getByRole('heading', { name: /Ben · OOA/ }).waitFor();
 
-  await job.getByRole('button', { name: 'Select technician' }).click();
-  await job.getByRole('button', { name: 'Assign', exact: true }).click();
+  await job.getByRole('button', { name: 'Assign to Ben', exact: true }).click();
   await job.getByRole('button', { name: 'Accepted · K' }).click();
   await job.getByText('ACCEPTED · Ben').waitFor();
   assert.equal(await job.getByRole('button', { name: 'On the way', exact: true }).count(), 1);
@@ -251,12 +250,6 @@ try {
   await review.getByText(/Estimated arrival: .* min/).first().waitFor();
   assert.equal(await review.getByLabel('Address').isVisible(), false);
   assert.equal(await page.getByRole('heading', { name: 'INCOMPLETE-ADDR · Car Lockout' }).count(), 0);
-  const previewCandidate = review.locator('button.route-technician').first();
-  await previewCandidate.click();
-  assert.equal(await previewCandidate.getAttribute('aria-pressed'), 'true');
-  await review.getByRole('button', { name: /^Save & assign to / }).waitFor();
-  await review.getByRole('button', { name: 'Refresh estimates' }).click();
-  await review.getByRole('button', { name: 'Save new job' }).waitFor();
   await review.getByText(/Street-level routing/).waitFor();
   await review.getByRole('button', { name: 'Save new job' }).click();
   const incomplete = page.locator('article').filter({ hasText: 'INCOMPLETE-ADDR' });
@@ -269,6 +262,16 @@ try {
   await incomplete.getByLabel('Job address').fill('10 Walnut Street, Elizabeth, NJ 07201');
   await incomplete.getByRole('button', { name: 'Save job details' }).click();
   await incomplete.getByRole('button', { name: 'Smart Dispatch' }).waitFor();
+
+  fixtureEta = 30;
+  await page.getByPlaceholder('Paste company message').fill([
+    'American Services', 'Job ID: QUICK-ASSIGN',
+    'Address: 701 Sample Street, Newark, NJ 07102', 'Job Type: House Lockout'
+  ].join('\n'));
+  await page.getByRole('button', { name: 'Find technicians' }).click();
+  await review.getByRole('button', { name: 'Assign to Ben', exact: true }).click();
+  await page.locator('.job-feed article').filter({ hasText: 'QUICK-ASSIGN' })
+    .getByText('ASSIGNED · Ben', { exact: true }).waitFor();
 
   await page.getByPlaceholder('Paste company message').fill([
     'American Services', 'Job ID: ASK-COMPANY-FIRST',
