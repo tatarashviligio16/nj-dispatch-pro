@@ -208,6 +208,12 @@ try {
   assert.equal(await review.getByLabel('Phone').inputValue(), '2015550100 8237');
   await review.getByRole('button', { name: 'Save new job' }).click();
   await page.getByRole('heading', { name: 'BB202 · Home lock change' }).waitFor();
+  const luckyJob = page.locator('article').filter({ hasText: 'BB202' });
+  await luckyJob.getByText('Job details and dispatch checks').click();
+  await luckyJob.getByLabel('Job address').fill('287 7th Street, Jersey City, NJ 07302');
+  await luckyJob.getByRole('button', { name: 'Save job details' }).click();
+  await luckyJob.getByText('287 7th Street, Jersey City, NJ 07302', { exact: true }).waitFor();
+
 
   await page.getByPlaceholder('Paste company message').fill(
     '24/7 Locksmith: New job #CC303 Cx (201) 555-0100, 283 Monroe Street, Passaic, NJ 07055 House Lockout.');

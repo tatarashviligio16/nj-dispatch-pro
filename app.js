@@ -362,6 +362,9 @@ async function dispatchGeocode(
   if (!address) {
     throw Error('Missing address');
   }
+  if (!allowArea && !/^\d+[a-zA-Z]?(?:-\d+)?\s+/.test(address)) {
+    throw Error('Destination needs a street number. Confirm the full address and update Job details.');
+  }
 
   const cacheKey =
     address.toLowerCase() + '|' + allowArea;
@@ -1060,6 +1063,7 @@ async function setJobStatus(job, status, reason = '', schedule = '') {
 function addJobDetails(card, job, rule) {
   const details = el('details');
   details.append(el('summary', 'Job details and dispatch checks'));
+  const address = job.status === 'NEW' ? field(details, 'Job address', job.address) : null;
   const vehicle = field(details, 'Vehicle year, make and model', job.car_model || '');
   const notes = field(details, 'Dispatch notes', job.dispatch_notes || '');
   const remaining = field(details, 'Estimated remaining minutes', job.remaining_minutes ?? '');
@@ -1074,11 +1078,15 @@ function addJobDetails(card, job, rule) {
   details.append(areaLabel);
   details.append(button('Save job details', async () => {
     const model = vehicle.value.trim();
+    const updatedAddress = address?.value.trim();
+    if (address && !updatedAddress) throw Error('Enter the job address.');
     const minutes = remaining.value === '' ? null : Number(remaining.value);
     if (minutes !== null && (!Number.isInteger(minutes) || minutes < 0 || minutes > 720)) {
       throw Error('Enter remaining minutes between 0 and 720.');
     }
     await updateJob(job, {
+      ...(address && updatedAddress !== job.address
+        ? { address: updatedAddress, duplicate_review: 'PENDING' } : {}),
       car_model: model, dispatch_notes: notes.value.trim(), remaining_minutes: minutes,
       dispatch_area: area.value || null,
       office_approved: model === (job.car_model || '') && job.office_approved,
