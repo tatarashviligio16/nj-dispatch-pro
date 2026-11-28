@@ -171,3 +171,31 @@ test('lockout access and regional preferences follow dispatch instructions', () 
     ...job, address: 'Main St, New York, NY 10001'
   })[0].name));
 });
+
+test('matrix double-checks an implausible local detour and never ranks an unverified ETA', async t => {
+  let directionsAvailable = true;
+  const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url).includes('/auth/v1/')) {
+      return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    }
+    if (String(url).includes('/directions/')) {
+      assert.equal(JSON.parse(options.body).units, 'm');
+      return directionsAvailable
+        ? Response.json({ routes: [{ summary: { distance: 18000, duration: 1260 } }] })
+        : Response.json({}, { status: 503 });
+    }
+    return Response.json({ distances: [[87.43]], durations: [[6840]] });
+  });
+  const body = { destination: [-74.20980067, 40.76890825],
+    technicians: [{ id: 'ben', coordinates: [-74.04050677, 40.72008097] }] };
+  const corrected = await matrix({ request: post(body), env });
+  const [route] = (await corrected.json()).results;
+  assert.equal(route.eta_minutes, 21);
+  assert.ok(Math.abs(route.miles - 11.18) < 0.01);
+  directionsAvailable = false;
+  const rejected = await matrix({ request: post(body), env });
+  assert.deepEqual((await rejected.json()).results, [
+    { id: 'ben', miles: null, eta_minutes: null, reason: 'unverified_detour' }
+  ]);
+  assert.equal(mock.mock.calls.filter(call => String(call.arguments[0]).includes('/directions/')).length, 2);
+});

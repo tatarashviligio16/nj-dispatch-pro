@@ -570,7 +570,10 @@ async function smartDispatch(job) {
       const name =
         techs.find(x => x.id === t.id)?.name || t.id;
 
-      skipped.push(name + ': route unavailable');
+      const excluded = matrix.results?.find(route => route.id === t.id);
+      skipped.push(name + (excluded?.reason === 'unverified_detour'
+        ? ': reported detour could not be verified'
+        : ': route unavailable'));
     }
   });
 
