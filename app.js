@@ -993,7 +993,7 @@ function renderNewJob(container) {
     fields.dispatch_notes = field(details, 'Notes', p.notes);
 
     if (intakeDraft.review && intakeDraft.message === message) {
-      co.value = intakeDraft.review.company;
+      co.value = intakeDraft.review.company || co.value;
       for (const [key, input] of Object.entries(fields)) {
         input.value = intakeDraft.review.fields[key] ?? input.value;
       }
@@ -1007,21 +1007,15 @@ function renderNewJob(container) {
         fields: Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]))
       } });
     }
-    details.addEventListener('input', rememberReview);
-    details.addEventListener('change', rememberReview);
+    f.addEventListener('input', rememberReview);
+    f.addEventListener('change', rememberReview);
     rememberReview();
-    const missing = [
-      !co.value && 'Company',
-      !p.id && 'Job ID',
-      !p.address && 'Address',
-      !p.type && 'Service'
-    ].filter(Boolean);
-
-    if (missing.length) {
-      f.append(
-        el('p', 'Missing information: ' + missing.join(', '))
-      );
-    }
+    const required = [[co, 'Company'], [fields.external_job_id, 'Job ID'],
+      [fields.address, 'Address'], [fields.job_type, 'Service']];
+    const missingFields = () => required.filter(([input]) => !input.value.trim());
+    const quickFields = el('div');
+    for (const [input] of missingFields()) quickFields.append(input.parentElement);
+    f.append(quickFields);
 
     const addressNotice = el('p', 'Street-level routing · The customer can give the house number directly to the technician.');
     addressNotice.className = 'rule-office';
@@ -1059,6 +1053,13 @@ function renderNewJob(container) {
       save.disabled = Boolean(match);
       if (match) {
         intakeCheck.append(el('p', 'Duplicate · Already open as ' + match.external_job_id + ' · ' + match.address));
+        estimates.replaceChildren();
+        return;
+      }
+      const missing = missingFields();
+      if (missing.length) {
+        for (const [input] of missing) quickFields.append(input.parentElement);
+        save.disabled = true;
         estimates.replaceChildren();
         return;
       }
@@ -1108,7 +1109,7 @@ function renderNewJob(container) {
       }
       estimates.replaceChildren(createSmartDispatchPanel(draft, null, choose));
     };
-    details.open = missing.length > 0;
+    details.open = false;
     f.append(intakeCheck, estimates, details, selected);
     for (const input of [co, fields.customer_phone, fields.apartment, fields.external_job_id, fields.address, fields.job_type, fields.car_model]) {
       input.addEventListener('change', showEstimates);
@@ -1122,15 +1123,11 @@ function renderNewJob(container) {
         ])
       );
 
-      if (
-        !co.value ||
-        !j.external_job_id ||
-        !j.address ||
-        !j.job_type
-      ) {
-        throw Error(
-          'Company, ID, address and service required'
-        );
+      const missing = missingFields();
+      if (missing.length) {
+        showEstimates();
+        missing[0][0].focus();
+        throw Error('Enter ' + missing.map(([, label]) => label).join(', '));
       }
 
       if (approval?.key === approvalKey() && dispatchRule(j)?.code === 'ASK_OFFICE') {
