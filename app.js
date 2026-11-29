@@ -906,6 +906,18 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
 
 /* NEW JOB FORM */
 
+let intakeKey = '';
+let intakeDraft = {};
+
+function rememberIntake(draft) {
+  intakeDraft = draft;
+  if (!intakeKey) return;
+  try {
+    if (draft.message) sessionStorage.setItem(intakeKey, JSON.stringify(draft));
+    else sessionStorage.removeItem(intakeKey);
+  } catch { /* The in-memory draft still survives tab navigation. */ }
+}
+
 function renderNewJob(container) {
   const s = el('section');
   s.className = 'intake-panel';
@@ -913,6 +925,7 @@ function renderNewJob(container) {
 
   const raw = el('textarea');
   raw.rows = 6;
+  raw.value = intakeDraft.message || '';
   raw.placeholder = 'Paste company message';
   raw.setAttribute('aria-label', 'Company message');
 
@@ -959,6 +972,21 @@ function renderNewJob(container) {
     fields.quoted_price = field(details, 'Quoted price', p.price);
     fields.dispatch_notes = field(details, 'Notes', p.notes);
 
+    if (intakeDraft.review && intakeDraft.message === message) {
+      co.value = intakeDraft.review.company;
+      for (const [key, input] of Object.entries(fields)) {
+        input.value = intakeDraft.review.fields[key] ?? input.value;
+      }
+    }
+    function rememberReview() {
+      rememberIntake({ message, review: {
+        company: co.value,
+        fields: Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]))
+      } });
+    }
+    details.addEventListener('input', rememberReview);
+    details.addEventListener('change', rememberReview);
+    rememberReview();
     const missing = [
       !co.value && 'Company',
       !p.id && 'Job ID',
@@ -1038,7 +1066,9 @@ function renderNewJob(container) {
       if (dispatchRule(j)?.code === 'HOLD') j.status = 'ON_HOLD';
       j.duplicate_review = 'PENDING';
 
+      const submitted = JSON.stringify(intakeDraft);
       check(await db.from('jobs').insert(j));
+      if (JSON.stringify(intakeDraft) === submitted) rememberIntake({});
       let notice = 'New job saved successfully';
       if (route) {
         try {
@@ -1071,12 +1101,16 @@ function renderNewJob(container) {
   };
 
   s.append(raw, button('Find technicians', reviewMessage));
-  raw.addEventListener('input', () => s.querySelector('.job-review')?.remove());
+  raw.addEventListener('input', () => {
+    rememberIntake({ message: raw.value });
+    s.querySelector('.job-review')?.remove();
+  });
   raw.addEventListener('paste', () => setTimeout(() => {
     if (raw.isConnected && raw.value.trim() && !s.querySelector('.job-review')) reviewMessage();
   }, 0));
 
   container.append(s);
+  if (intakeDraft.review && raw.value) reviewMessage();
 }
 
 /* JOB CARDS */
@@ -2581,6 +2615,13 @@ async function boot() {
   $('app').hidden = !data.session;
 
   if (data.session) {
+    const userId = data.session.user.id;
+    const key = userId ? 'dispatch-intake:' + userId : '';
+    if (key !== intakeKey) {
+      intakeKey = key;
+      intakeDraft = {};
+      try { intakeDraft = JSON.parse(sessionStorage.getItem(key)) || {}; } catch {}
+    }
     try {
       await load();
     } catch (error) {
@@ -2607,6 +2648,8 @@ $('refresh').onclick = run(load);
 
 $('logout').onclick = run(async () => {
   check(await db.auth.signOut());
+  rememberIntake({});
+  intakeKey = '';
 
   jobs = [];
   techs = [];
