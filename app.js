@@ -978,9 +978,12 @@ function renderNewJob(container) {
         input.value = intakeDraft.review.fields[key] ?? input.value;
       }
     }
+    let approval = intakeDraft.review?.approval || null;
+    const approvalKey = () => JSON.stringify([co.value, fields.external_job_id.value,
+      fields.job_type.value, fields.car_model.value]);
     function rememberReview() {
       rememberIntake({ message, review: {
-        company: co.value,
+        company: co.value, approval,
         fields: Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]))
       } });
     }
@@ -1007,6 +1010,7 @@ function renderNewJob(container) {
     showAddressNotice();
     f.append(addressNotice);
 
+    const intakeCheck = el('div');
     const estimates = el('div');
     const selected = el('p');
     selected.hidden = true;
@@ -1023,10 +1027,49 @@ function renderNewJob(container) {
     const showEstimates = () => {
       choose(null);
       const draft = {
+        external_job_id: fields.external_job_id.value.trim(),
         address: fields.address.value.trim(),
         job_type: fields.job_type.value.trim(),
         car_model: fields.car_model.value.trim()
       };
+      intakeCheck.replaceChildren();
+      const rule = dispatchRule(draft);
+      if (approval && (approval.key !== approvalKey() || rule?.code !== 'ASK_OFFICE')) {
+        approval = null;
+        rememberReview();
+      }
+      if (rule?.code === 'ASK_COMPANY') {
+        intakeCheck.append(el('p', 'ASK COMPANY · ' + rule.reason));
+        const vehicle = field(intakeCheck, 'Vehicle year, make and model', draft.car_model);
+        intakeCheck.append(button('Apply vehicle details', () => {
+          fields.car_model.value = vehicle.value.trim();
+          rememberReview();
+          showEstimates();
+        }));
+      }
+      if (rule?.code === 'ASK_OFFICE') {
+        intakeCheck.append(el('p', 'ASK OFFICE · ' + rule.reason));
+        if (approval) {
+          draft.office_approved = true;
+          draft.office_technician_id = approval.technician;
+          intakeCheck.append(el('p', 'Office approved'), button('Edit approval', () => {
+            approval = null;
+            rememberReview();
+            showEstimates();
+          }));
+        } else {
+          const label = el('label', 'Technician named by Office (optional) ');
+          const named = select([['', 'Office did not name a technician'], ...techs
+            .filter(t => t.active && (!requiredTechnicians(draft) || qualified(t, draft, true)))
+            .map(t => [t.id, t.name])], '');
+          label.append(named);
+          intakeCheck.append(label, button('Record Office approval', () => {
+            approval = { key: approvalKey(), technician: named.value || null };
+            rememberReview();
+            showEstimates();
+          }));
+        }
+      }
       if (!draft.address || !draft.job_type) {
         estimates.replaceChildren(el('p', 'Enter an address and service to find technicians.'));
         return;
@@ -1034,8 +1077,8 @@ function renderNewJob(container) {
       estimates.replaceChildren(createSmartDispatchPanel(draft, null, choose));
     };
     details.open = missing.length > 0;
-    f.append(estimates, details, selected);
-    for (const input of [fields.address, fields.job_type, fields.car_model]) {
+    f.append(intakeCheck, estimates, details, selected);
+    for (const input of [co, fields.external_job_id, fields.address, fields.job_type, fields.car_model]) {
       input.addEventListener('change', showEstimates);
     }
     const save = button('Save new job', async () => {
@@ -1058,6 +1101,10 @@ function renderNewJob(container) {
         );
       }
 
+      if (approval?.key === approvalKey() && dispatchRule(j)?.code === 'ASK_OFFICE') {
+        j.office_approved = true;
+        j.office_technician_id = approval.technician;
+      }
       j.company_id = co.value;
       j.raw_message = message;
       const exact = jobs.find(x => x.company_id === j.company_id &&
