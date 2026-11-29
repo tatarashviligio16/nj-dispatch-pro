@@ -172,6 +172,25 @@ export function rosterAddressKey(value) {
     .replace(/[^a-z0-9]/g, '');
 }
 
+function similarJobAddress(left, right) {
+  function parts(address) {
+    const match = String(address || '').trim().match(/^(\d+[a-z]?(?:-\d+)?)\s+(.+?)[, ]+(NJ|NY|PA|CT|DE)[, ]+(\d{5})(?:-\d{4})?$/i);
+    if (!match) return null;
+    const streetCity = rosterAddressKey(match[2]).replace(/^north/, 'n').replace(/^south/, 's')
+      .replace(/^east/, 'e').replace(/^west/, 'w');
+    return { house: match[1].toLowerCase(), region: match[3].toUpperCase() + match[4], streetCity };
+  }
+  const a = parts(left), b = parts(right);
+  if (!a || !b || a.house !== b.house || a.region !== b.region) return false;
+  const x = a.streetCity, y = b.streetCity;
+  if (x === y) return true;
+  if (Math.min(x.length, y.length) < 8 || Math.abs(x.length - y.length) > 1) return false;
+  let i = 0;
+  while (i < x.length && x[i] === y[i]) i++;
+  if (x.length === y.length) return x.slice(i + 1) === y.slice(i + 1);
+  return x.length > y.length ? x.slice(i + 1) === y.slice(i) : x.slice(i) === y.slice(i + 1);
+}
+
 export function duplicateCandidates(job, jobs) {
   const clean = value => String(value ?? '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
   const address = value => clean(String(value ?? '').toLowerCase().replace(
@@ -186,6 +205,7 @@ export function duplicateCandidates(job, jobs) {
   return jobs.filter(other => {
     if (other.id === job.id || other.status === 'DUPLICATE') return false;
     if (job.company_id === other.company_id && same('external_job_id', clean, other)) return !terminalStatuses.includes(other.status);
+    if (!terminalStatuses.includes(other.status) && similarJobAddress(job.address, other.address)) return true;
     if (Math.abs(Date.parse(job.created_at || new Date()) - Date.parse(other.created_at)) > 48 * 3_600_000) return false;
     if (jobKind(job.job_type) !== jobKind(other.job_type)) return false;
     if (clean(job.apartment) && clean(other.apartment) && !same('apartment', clean, other)) return false;

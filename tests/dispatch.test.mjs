@@ -496,3 +496,12 @@ test('dispatch uses a same-state ZIP estimate when street and city are unrecogni
   assert.equal(estimate.automatic_match, false);
   assert.equal((await lookup('NY')).ok, false);
 });
+
+test('similar open addresses flag a risk across companies and services', () => {
+  const a = { id: 'a', address: '90 Prospect Avenue, Hackensack, NJ 07601', company_id: 'one', external_job_id: 'g1512', job_type: 'Home Lockout', status: 'ACCEPTED' };
+  const b = { ...a, id: 'b', address: '90 Prospct Ave , Hackensack, NJ, 07601', company_id: 'two', external_job_id: 'BSU4R', job_type: 'Car Key Made' };
+  assert.deepEqual(duplicateCandidates(b, [a]), [a]);
+  for (const address of ['91 Prospect Ave, Hackensack, NJ 07601', '90 Prospect Ave, Hackensack, NJ 07602']) {
+    assert.deepEqual(duplicateCandidates({ ...b, address }, [a]), []);
+  }
+});

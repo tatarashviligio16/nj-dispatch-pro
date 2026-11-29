@@ -926,6 +926,18 @@ function rememberIntake(draft) {
   } catch { /* The in-memory draft still survives tab navigation. */ }
 }
 
+function matchingDispatchTicket(draft, records) {
+  const ticket = raw => String(raw || '').match(/^\s*N[ \t]*:[ \t]*#?([\w-]+)[ \t]*$/im)?.[1].toLowerCase();
+  const reference = ticket(draft.raw_message);
+  const address = rosterAddressKey(draft.address);
+  const digits = phone => String(phone || '').replace(/\D/g, '');
+  const phone = digits(draft.customer_phone);
+  if (!reference || !address || !phone) return null;
+  return records.find(other => !terminalStatuses.includes(other.status) &&
+    reference === ticket(other.raw_message) && address === rosterAddressKey(other.address) &&
+    phone === digits(other.customer_phone) && jobKind(draft.job_type) === jobKind(other.job_type));
+}
+
 function renderNewJob(container) {
   const s = el('section');
   s.className = 'intake-panel';
@@ -1041,6 +1053,18 @@ function renderNewJob(container) {
         car_model: fields.car_model.value.trim()
       };
       intakeCheck.replaceChildren();
+      const candidate = { ...draft, company_id: co.value, raw_message: message,
+        customer_phone: fields.customer_phone.value, apartment: fields.apartment.value };
+      const match = matchingDispatchTicket(candidate, jobs);
+      save.disabled = Boolean(match);
+      if (match) {
+        intakeCheck.append(el('p', 'Duplicate · Already open as ' + match.external_job_id + ' · ' + match.address));
+        estimates.replaceChildren();
+        return;
+      }
+      const possible = duplicateCandidates(candidate, jobs);
+      if (possible.length) intakeCheck.append(el('p', 'Possible duplicate: ' +
+        possible.map(job => job.external_job_id).join(', ')));
       const rule = dispatchRule(draft);
       if (approval && (approval.key !== approvalKey() || rule?.code !== 'ASK_OFFICE')) {
         approval = null;
@@ -1086,7 +1110,7 @@ function renderNewJob(container) {
     };
     details.open = missing.length > 0;
     f.append(intakeCheck, estimates, details, selected);
-    for (const input of [co, fields.external_job_id, fields.address, fields.job_type, fields.car_model]) {
+    for (const input of [co, fields.customer_phone, fields.apartment, fields.external_job_id, fields.address, fields.job_type, fields.car_model]) {
       input.addEventListener('change', showEstimates);
     }
     const save = button('Save new job', async () => {
@@ -1115,7 +1139,14 @@ function renderNewJob(container) {
       }
       j.company_id = co.value;
       j.raw_message = message;
-      const exact = jobs.find(x => !terminalStatuses.includes(x.status) && x.company_id === j.company_id &&
+      const latest = await loadJobs();
+      const match = matchingDispatchTicket(j, latest);
+      if (match) {
+        jobs = latest;
+        showEstimates();
+        throw Error('Duplicate · Already open as ' + match.external_job_id);
+      }
+      const exact = latest.find(x => !terminalStatuses.includes(x.status) && x.company_id === j.company_id &&
         x.external_job_id.trim().toLowerCase() === j.external_job_id.toLowerCase());
       if (exact) throw Error('This originating company job ID already exists.');
       if (dispatchRule(j)?.code === 'HOLD') j.status = 'ON_HOLD';
