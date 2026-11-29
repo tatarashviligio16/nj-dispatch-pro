@@ -949,6 +949,10 @@ function renderNewJob(container) {
   raw.placeholder = 'Paste company message';
   raw.setAttribute('aria-label', 'Company message');
 
+  const duplicateNotice = el('p');
+  duplicateNotice.className = 'rule-office';
+  duplicateNotice.setAttribute('role', 'alert');
+  duplicateNotice.hidden = true;
   const reviewMessage = () => {
     const message = raw.value;
     if (!message.trim()) throw Error('Paste a company message first.');
@@ -1038,6 +1042,7 @@ function renderNewJob(container) {
       save.textContent = route ? 'Assigning to ' + route.name + '…' : 'Save new job';
       if (route) save.click();
     };
+    let comparisonJobs = jobs;
     const showEstimates = () => {
       choose(null);
       const draft = {
@@ -1049,10 +1054,15 @@ function renderNewJob(container) {
       intakeCheck.replaceChildren();
       const candidate = { ...draft, company_id: co.value, raw_message: message,
         customer_phone: fields.customer_phone.value, apartment: fields.apartment.value };
-      const match = matchingDispatchTicket(candidate, jobs);
+      const match = matchingDispatchTicket(candidate, comparisonJobs) || comparisonJobs.find(other =>
+        !terminalStatuses.includes(other.status) && co.value && other.company_id === co.value &&
+        draft.external_job_id && other.external_job_id.trim().toLowerCase() === draft.external_job_id.toLowerCase());
+      const possible = match ? [] : duplicateCandidates(candidate, comparisonJobs);
+      duplicateNotice.textContent = match ? 'Duplicate job · ' + match.external_job_id :
+        possible.length ? 'Possible duplicate · ' + possible.map(other => other.external_job_id).join(', ') : '';
+      duplicateNotice.hidden = !duplicateNotice.textContent;
       save.disabled = Boolean(match);
       if (match) {
-        intakeCheck.append(el('p', 'Duplicate · Already open as ' + match.external_job_id + ' · ' + match.address));
         estimates.replaceChildren();
         return;
       }
@@ -1063,9 +1073,6 @@ function renderNewJob(container) {
         estimates.replaceChildren();
         return;
       }
-      const possible = duplicateCandidates(candidate, jobs);
-      if (possible.length) intakeCheck.append(el('p', 'Possible duplicate: ' +
-        possible.map(job => job.external_job_id).join(', ')));
       const rule = dispatchRule(draft);
       if (approval && (approval.key !== approvalKey() || rule?.code !== 'ASK_OFFICE')) {
         approval = null;
@@ -1139,7 +1146,7 @@ function renderNewJob(container) {
       const latest = await loadJobs();
       const match = matchingDispatchTicket(j, latest);
       if (match) {
-        jobs = latest;
+        comparisonJobs = latest;
         showEstimates();
         throw Error('Duplicate · Already open as ' + match.external_job_id);
       }
@@ -1180,10 +1187,21 @@ function renderNewJob(container) {
     showEstimates();
 
     s.append(f);
+    loadJobs().then(latest => {
+      if (!f.isConnected || raw.value !== message) return;
+      const previous = duplicateNotice.textContent;
+      const probe = { raw_message: message, company_id: co.value,
+        external_job_id: fields.external_job_id.value.trim(), address: fields.address.value,
+        customer_phone: fields.customer_phone.value, job_type: fields.job_type.value,
+        apartment: fields.apartment.value, car_model: fields.car_model.value };
+      comparisonJobs = latest;
+      if (previous || duplicateCandidates(probe, latest).length || matchingDispatchTicket(probe, latest)) showEstimates();
+    }).catch(() => {}); // Saving also checks the latest jobs before insertion.
   };
 
-  s.append(raw, button('Find technicians', reviewMessage));
+  s.append(raw, duplicateNotice, button('Find technicians', reviewMessage));
   raw.addEventListener('input', () => {
+    duplicateNotice.hidden = true;
     rememberIntake({ message: raw.value });
     s.querySelector('.job-review')?.remove();
   });
