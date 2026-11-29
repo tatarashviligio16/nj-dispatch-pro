@@ -2556,12 +2556,53 @@ function render() {
     ]) {
       const history = el('details');
       const archived = jobs.filter(job => job.status === status);
-      history.append(el('summary', label + ' (' + archived.length + ')'));
-      history.addEventListener('toggle', () => {
-        if (!history.open || history.children.length > 1) return;
-        if (!archived.length) history.append(el('p', 'No jobs'));
-        for (const job of archived) renderJob(history, job);
-      });
+      const canClear = status !== 'DUPLICATE';
+      const storageKey = 'dispatch-hidden-archive:' + intakeKey + ':' + status;
+      let cleared = new Set();
+      if (canClear && intakeKey) {
+        try { cleared = new Set(JSON.parse(localStorage.getItem(storageKey)) || []); } catch {}
+      }
+      const version = job => String(job.id) + ':' + (job.dispatch_revision ?? '');
+      const summary = el('summary');
+      history.append(summary);
+
+      function showArchive() {
+        const visible = archived.filter(job => !cleared.has(version(job)));
+        summary.textContent = label + ' (' + visible.length + ')';
+        history.replaceChildren(summary);
+        if (!history.open) return;
+        const controls = el('div');
+        controls.className = 'job-controls';
+        if (canClear && visible.length) {
+          controls.append(button('Clear all', () => {
+            if (confirm('Remove all ' + visible.length + ' entries from ' + label + '?')) {
+              updateCleared([...cleared, ...visible.map(version)]);
+            }
+          }));
+        }
+        if (canClear && archived.some(job => cleared.has(version(job)))) {
+          controls.append(button('Show removed', () => updateCleared([])));
+        }
+        if (controls.children.length) history.append(controls);
+        if (!visible.length) history.append(el('p', 'No jobs'));
+        for (const job of visible) {
+          renderJob(history, job);
+          if (canClear) {
+            const remove = button('Remove', () => updateCleared([...cleared, version(job)]));
+            remove.setAttribute('aria-label', 'Remove ' + job.external_job_id + ' from ' + label);
+            history.lastElementChild.append(remove);
+          }
+        }
+      }
+
+      function updateCleared(entries) {
+        if (intakeKey) localStorage.setItem(storageKey, JSON.stringify(entries));
+        cleared = new Set(entries);
+        showArchive();
+      }
+
+      history.addEventListener('toggle', showArchive);
+      showArchive();
       archives.append(history);
     }
     const feed = el('section');
