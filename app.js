@@ -333,7 +333,7 @@ async function dispatchGeocode(address) {
   }
 
   const data = await dispatchApi('/api/geocode', {
-    method: 'POST', body: JSON.stringify({ address, allowArea: true, allowStreet: true, allowStreetFallback: true })
+    method: 'POST', body: JSON.stringify({ address, allowArea: true, allowStreet: true, allowStreetFallback: true, allowZipFallback: true })
   });
 
   const choices = (data.results || []).filter(p =>
@@ -681,7 +681,7 @@ function createSmartDispatchPanel(job, technicianSelect = null, onChoose = null)
       output.append(destinationLabel);
       if (destination.accuracy === 'APPROXIMATE') {
         output.append(el('p', destination.precision === 'ZIP_CENTER'
-          ? 'Area-level estimate · Based on the verified city and ZIP.'
+          ? 'Area-level estimate · Based on the verified ZIP and state. Confirm the street before arrival.'
           : hasStreetNumber(job.address)
           ? 'Street-level estimate · House number could not be verified.'
           : 'Street-level destination · The customer can give the house number directly to the technician.'));

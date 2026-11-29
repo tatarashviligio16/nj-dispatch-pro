@@ -41,7 +41,7 @@ export async function onRequestPost({ request, env }) {
     return key;
   }
 
-  async function lookupArea(city, state, zip) {
+  async function lookupArea(city, state, zip, allowCityMismatch = false) {
     const response = await fetch('https://api.zippopotam.us/us/' + zip, {
       signal: AbortSignal.timeout(6500)
     });
@@ -54,7 +54,7 @@ export async function onRequestPost({ request, env }) {
       const placeKey = cityKey(place['place name'], state, zip);
       const aliasesMatch = place['state abbreviation'] === 'NY' &&
         manhattanAliases.includes(requestedCity) && manhattanAliases.includes(placeKey);
-      return (placeKey === requestedCity || aliasesMatch) &&
+      return (allowCityMismatch || placeKey === requestedCity || aliasesMatch) &&
         (!state || place['state abbreviation'] === state) &&
         ['NJ', 'NY', 'PA', 'CT', 'DE'].includes(place['state abbreviation']) &&
         place.longitude && place.latitude &&
@@ -132,6 +132,12 @@ export async function onRequestPost({ request, env }) {
     if (streetResult?.ok || body.allowArea !== true) return streetResult;
     const areaResult = await lookupArea(city, state, zip).catch(() => null);
     return areaResult?.ok ? areaResult : streetResult;
+  }
+
+  async function lookupZipFallback(input) {
+    if (body.allowArea !== true || body.allowZipFallback !== true || !input.state || !input.zip) return null;
+    const response = await lookupArea(input.city, input.state, input.zip, true).catch(() => null);
+    return response?.ok ? response : null;
   }
 
   function parseAddress(value) {
@@ -250,17 +256,22 @@ export async function onRequestPost({ request, env }) {
         /^(.+?\b(?:street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|court|ct|place|pl|lane|ln|terrace|ter|way|parkway|pkwy|highway|hwy|circle|cir))\.?[, ]+([^,]+?)[, ]+(NJ|NY|PA|CT|DE)[, ]+(\d{5})(?:-\d{4})?$/i
       );
       if (street) {
-        return await lookupStreetOrArea(street[1], street[2], street[3].toUpperCase(), street[4]) ||
-          json({ error: 'Street lookup unavailable' }, 502);
+        const result = await lookupStreetOrArea(street[1], street[2], street[3].toUpperCase(), street[4]);
+        if (result?.ok) return result;
+        return await lookupZipFallback(input) || result || json({ error: 'Street lookup unavailable' }, 502);
       }
     }
 
     if (body.allowArea === true) {
       const area = address.replace(/[, ]+(?:USA|United States)$/i, '').match(/^([a-z][a-z .'-]*?)[, ]+(?:(NJ|NY|PA|CT|DE)[, ]+)?(\d{5})(?:-\d{4})?$/i);
-      if (area) return await lookupArea(area[1].trim(), area[2]?.toUpperCase(), area[3]);
+      if (area) {
+        const result = await lookupArea(area[1].trim(), area[2]?.toUpperCase(), area[3]).catch(() => null);
+        return (result?.ok ? result : await lookupZipFallback(input) || result) ||
+          json({ error: 'ZIP lookup unavailable' }, 502);
+      }
     }
     if (body.allowStreet === true && !input.house) {
-      return json({ error: 'Enter a street or city with state and ZIP for an estimate.' }, 400);
+      return await lookupZipFallback(input) || json({ error: 'Enter a street or city with state and ZIP for an estimate.' }, 400);
     }
 
     let results = [];
@@ -593,6 +604,11 @@ export async function onRequestPost({ request, env }) {
         input.city && input.state && input.zip && !results.some(result => result.accuracy === 'EXACT')) {
       const estimate = await lookupStreetOrArea(input.street, input.city, input.state, input.zip);
       if (estimate?.ok) return estimate;
+    }
+
+    if (!results.some(result => result.accuracy === 'EXACT')) {
+      const zipEstimate = await lookupZipFallback(input);
+      if (zipEstimate) return zipEstimate;
     }
 
     if (!results.length) {

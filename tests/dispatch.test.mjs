@@ -477,3 +477,22 @@ test('verified postal aliases allow matching streets without allowing a differen
   candidates = [street, postal, { ...street, location: { x: -74.27, y: 40.58 } }];
   assert.equal((await lookup('Example Township')).status, 404);
 });
+
+test('dispatch uses a same-state ZIP estimate when street and city are unrecognized', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url).includes('/auth/v1/')) return Response.json({ id: 'valid', app_metadata: { dispatch_role: 'dispatcher' } });
+    if (String(url).includes('zippopotam')) return Response.json({ 'post code': '07070', places: [{
+      'place name': 'Rutherford', 'state abbreviation': 'NJ', longitude: '-74.10', latitude: '40.83'
+    }] });
+    return Response.json({ candidates: [], result: { addressMatches: [] }, features: [] });
+  });
+  const lookup = state => geocode({ request: post({
+    address: '244 North Th Street, Mustang, ' + state + ' 07070',
+    allowArea: true, allowStreet: true, allowStreetFallback: true, allowZipFallback: true
+  }), env });
+  const estimate = await (await lookup('NJ')).json();
+  assert.equal(estimate.results[0].address, 'Rutherford, NJ 07070');
+  assert.equal(estimate.results[0].coordinate_accuracy, 'ZIP_CENTER');
+  assert.equal(estimate.automatic_match, false);
+  assert.equal((await lookup('NY')).ok, false);
+});
