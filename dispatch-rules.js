@@ -185,7 +185,7 @@ export function duplicateCandidates(job, jobs) {
   };
   return jobs.filter(other => {
     if (other.id === job.id || other.status === 'DUPLICATE') return false;
-    if (job.company_id === other.company_id && same('external_job_id', clean, other)) return true;
+    if (job.company_id === other.company_id && same('external_job_id', clean, other)) return !terminalStatuses.includes(other.status);
     if (Math.abs(Date.parse(job.created_at || new Date()) - Date.parse(other.created_at)) > 48 * 3_600_000) return false;
     if (jobKind(job.job_type) !== jobKind(other.job_type)) return false;
     if (clean(job.apartment) && clean(other.apartment) && !same('apartment', clean, other)) return false;

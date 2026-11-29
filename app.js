@@ -244,8 +244,15 @@ function parse(raw) {
   };
 }
 
+function manualJobCount(id) {
+  const stops = roster.find(row => row.technician_id === id)?.handoff_stops || [];
+  const assigned = new Set(jobs.filter(j => j.technician_id === id && active.includes(j.status))
+    .map(j => rosterAddressKey(j.address)));
+  return stops.filter(address => !assigned.has(rosterAddressKey(address))).length;
+}
+
 function workload(id, excludeJobId = null) {
-  return jobs.filter(j =>
+  return manualJobCount(id) + jobs.filter(j =>
     j.id !== excludeJobId &&
     j.technician_id === id &&
     active.includes(j.status)
@@ -516,15 +523,16 @@ async function smartDispatch(job) {
       const queue = jobs.filter(j => j.id !== job.id && j.technician_id === r.id &&
         active.includes(j.status) && (!isUrgent(job) || isUrgent(j) ||
           ['ON_THE_WAY', 'ON_SITE', 'IN_PROGRESS'].includes(j.status)));
+      const manual = manualJobCount(r.id);
       const wait = queue.reduce((minutes, queued) => minutes +
-        (queued.remaining_minutes ?? 15), 0);
+        (queued.remaining_minutes ?? 15), manual * 15);
 
       return {
         ...r,
         name: t?.name || 'Unknown',
-        workload: queue.length,
+        workload: queue.length + manual,
         wait,
-        estimatedWorkload: queue.some(queued => queued.remaining_minutes == null),
+        estimatedWorkload: manual > 0 || queue.some(queued => queued.remaining_minutes == null),
         location: locationDetails.get(r.id)
       };
     });
@@ -1107,21 +1115,20 @@ function renderNewJob(container) {
       }
       j.company_id = co.value;
       j.raw_message = message;
-      const exact = jobs.find(x => x.company_id === j.company_id &&
+      const exact = jobs.find(x => !terminalStatuses.includes(x.status) && x.company_id === j.company_id &&
         x.external_job_id.trim().toLowerCase() === j.external_job_id.toLowerCase());
       if (exact) throw Error('This originating company job ID already exists.');
       if (dispatchRule(j)?.code === 'HOLD') j.status = 'ON_HOLD';
       j.duplicate_review = 'PENDING';
 
       const submitted = JSON.stringify(intakeDraft);
-      check(await db.from('jobs').insert(j));
+      const [inserted] = check(await db.from('jobs').insert(j).select('id'));
       if (JSON.stringify(intakeDraft) === submitted) rememberIntake({});
       let notice = 'New job saved successfully';
       if (route) {
         try {
           const currentJobs = await loadJobs();
-          const saved = currentJobs.find(job => job.company_id === j.company_id &&
-            job.external_job_id === j.external_job_id);
+          const saved = currentJobs.find(job => job.id === inserted.id);
           if (!saved || saved.status !== 'NEW') throw Error('Job is unavailable for assignment.');
           if (duplicateCandidates(saved, currentJobs).length) {
             throw Error('Possible duplicate found. Review the match before assigning.');
@@ -1166,7 +1173,8 @@ const cancellationReasons = [
   ['CX_NA', 'CX NA · Customer did not answer'],
   ['NO_HELP_NEEDED', 'Customer no longer needs help'],
   ['OTHER_COMPANY', 'Customer called another company'],
-  ['OOA', 'OOA · Out of Area']
+  ['OOA', 'OOA · Out of Area'],
+  ['OTHER', 'Other reasons']
 ];
 
 async function reopenCancelledJob(job) {
@@ -2097,7 +2105,8 @@ function createQuickStatus(t, r) {
   );
 
   const st = select(
-    rosterStatuses,
+    jerseyStatus(t, r)[0] === 'BUSY' ? rosterStatuses.map(([value, label]) =>
+      [value, value === 'WORKING' ? 'BUSY' : label]) : rosterStatuses,
     originalStatus
   );
 
@@ -2308,7 +2317,7 @@ function jerseyRosterCard(t, type, name) {
 
   card.append(
     meta(
-      'Active: ' + activeJobs.length +
+      'Active: ' + workload(t.id) +
       ' | Completed today: ' + completedToday(t)
     ),
     meta(
