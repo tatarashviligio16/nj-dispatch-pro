@@ -3,7 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   day as date, activeStatuses as active, terminalStatuses, jobKind, dispatchRule,
   blocksDispatch, isUrgent, qualified, technicianAvailable, rankRoutes,
-  confirmationDue, duplicateCandidates, rosterAddressKey, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, requiredTechnicians
+  confirmationDue, duplicateCandidates, duplicateReason, rosterAddressKey, reportForDay, isOutOfArea, allRoutesOutOfArea, technicianRouteOrigin, requiredTechnicians
 } from './dispatch-rules.js';
 
 let db;
@@ -949,7 +949,7 @@ function renderNewJob(container) {
   raw.placeholder = 'Paste company message';
   raw.setAttribute('aria-label', 'Company message');
 
-  const duplicateNotice = el('p');
+  const duplicateNotice = el('div');
   duplicateNotice.className = 'rule-office';
   duplicateNotice.setAttribute('role', 'alert');
   duplicateNotice.hidden = true;
@@ -1058,9 +1058,15 @@ function renderNewJob(container) {
         !terminalStatuses.includes(other.status) && co.value && other.company_id === co.value &&
         draft.external_job_id && other.external_job_id.trim().toLowerCase() === draft.external_job_id.toLowerCase());
       const possible = match ? [] : duplicateCandidates(candidate, comparisonJobs);
-      duplicateNotice.textContent = match ? 'Duplicate job · ' + match.external_job_id :
-        possible.length ? 'Possible duplicate · ' + possible.map(other => other.external_job_id).join(', ') : '';
-      duplicateNotice.hidden = !duplicateNotice.textContent;
+      duplicateNotice.replaceChildren();
+      if (match) duplicateNotice.append(el('div', 'Duplicate job · ' + match.external_job_id));
+      for (const other of possible) {
+        duplicateNotice.append(
+          el('div', 'Possible duplicate · ' + other.external_job_id),
+          el('div', 'Reason: ' + duplicateReason(candidate, other))
+        );
+      }
+      duplicateNotice.hidden = !duplicateNotice.childElementCount;
       save.disabled = Boolean(match);
       if (match) {
         estimates.replaceChildren();

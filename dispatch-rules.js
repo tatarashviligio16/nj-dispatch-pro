@@ -191,7 +191,7 @@ function similarJobAddress(left, right) {
   return x.length > y.length ? x.slice(i + 1) === y.slice(i) : x.slice(i) === y.slice(i + 1);
 }
 
-export function duplicateCandidates(job, jobs) {
+export function duplicateReason(job, other) {
   const clean = value => String(value ?? '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
   const address = value => clean(String(value ?? '').toLowerCase().replace(
     /\b(street|avenue|drive|road|court|boulevard|place|lane)\b/g,
@@ -202,17 +202,23 @@ export function duplicateCandidates(job, jobs) {
     const key = normalize(job[field]);
     return !!key && key === normalize(other[field]);
   };
-  return jobs.filter(other => {
-    if (other.id === job.id || other.status === 'DUPLICATE') return false;
-    if (job.company_id === other.company_id && same('external_job_id', clean, other)) return !terminalStatuses.includes(other.status);
-    if (!terminalStatuses.includes(other.status) && similarJobAddress(job.address, other.address)) return true;
-    if (Math.abs(Date.parse(job.created_at || new Date()) - Date.parse(other.created_at)) > 48 * 3_600_000) return false;
-    if (jobKind(job.job_type) !== jobKind(other.job_type)) return false;
-    if (clean(job.apartment) && clean(other.apartment) && !same('apartment', clean, other)) return false;
-    if (clean(job.car_model) && clean(other.car_model) && !same('car_model', clean, other)) return false;
-    return same('customer_phone', phone, other) || same('address', address, other) ||
-      (same('customer_name', clean, other) && same('car_model', clean, other));
-  });
+  if (other.id === job.id || other.status === 'DUPLICATE') return '';
+  if (job.company_id === other.company_id && same('external_job_id', clean, other)) return terminalStatuses.includes(other.status) ? '' : 'Same company job ID';
+  if (!terminalStatuses.includes(other.status) && similarJobAddress(job.address, other.address)) return 'Similar address · ' + other.address;
+  if (Math.abs(Date.parse(job.created_at || new Date()) - Date.parse(other.created_at)) > 48 * 3_600_000) return '';
+  if (jobKind(job.job_type) !== jobKind(other.job_type)) return '';
+  if (clean(job.apartment) && clean(other.apartment) && !same('apartment', clean, other)) return '';
+  if (clean(job.car_model) && clean(other.car_model) && !same('car_model', clean, other)) return '';
+  if (same('customer_phone', phone, other)) return 'Same phone · ' + other.customer_phone;
+  if (same('address', address, other)) return 'Same address · ' + other.address;
+  if (same('customer_name', clean, other) && same('car_model', clean, other)) {
+    return 'Same customer and vehicle · ' + other.customer_name + ', ' + other.car_model;
+  }
+  return '';
+}
+
+export function duplicateCandidates(job, jobs) {
+  return jobs.filter(other => duplicateReason(job, other));
 }
 
 export function reportForDay(jobs, date) {
