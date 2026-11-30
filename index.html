@@ -7,7 +7,16 @@
 
 <title>NJ Dispatch Pro</title>
 
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
+.technician-map {
+  height: clamp(380px, 66vh, 780px);
+  border-radius: 12px;
+  background: #242b29;
+  z-index: 0;
+}
+.map-details { overflow-wrap: anywhere; }
+
 
 :root {
   --bg: #151615;
@@ -1001,6 +1010,11 @@ button:disabled {
             Jersey Pass
           </button>
 
+          <button data-tab="map">
+            <span class="nav-icon" aria-hidden="true">◇</span>
+            Map
+          </button>
+
           <button data-tab="techs">
             <span class="nav-icon">♙</span>
             Technicians
@@ -1079,6 +1093,11 @@ const pageInfo = {
   roster: [
     'Jersey Pass',
     'Manage technician availability and starting locations.'
+  ],
+
+  map: [
+    'Technician Map',
+    'Last recorded job locations across New Jersey.'
   ],
 
   techs: [

@@ -2644,7 +2644,82 @@ function renderReports(container) {
 
 /* MAIN RENDER */
 
+let technicianMap;
+
+async function renderTechnicianMap(container) {
+  const canvas = el('div');
+  canvas.className = 'technician-map';
+  canvas.setAttribute('aria-label', 'New Jersey technician map');
+  const status = el('p', 'Loading technician locations…');
+  status.setAttribute('role', 'status');
+  container.append(status, canvas);
+
+  try {
+    const { default: L } = await import('https://esm.sh/leaflet@1.9.4');
+    if (!canvas.isConnected) return;
+    const map = L.map(canvas);
+    technicianMap = map;
+    const newJersey = L.latLngBounds([38.92, -75.56], [41.36, -73.88]);
+    map.fitBounds(newJersey);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    const activeTechs = techs.filter(technician => technician.active);
+    const points = await Promise.allSettled(activeTechs.map(async technician => {
+      let location = getTechnicianLocation(technician);
+      if (location.source === 'BASE_LOCATION') {
+        const lastJob = jobs.filter(job => job.technician_id === technician.id &&
+          job.status === 'COMPLETED' && job.address?.trim() && Number.isFinite(Date.parse(job.completed_at)))
+          .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at))[0];
+        if (lastJob) location = { address: lastJob.address, source: 'LAST_COMPLETED_JOB',
+          at: lastJob.completed_at, job_id: lastJob.external_job_id };
+      }
+      const point = await dispatchGeocode(location.address);
+      return { technician, location, point };
+    }));
+    if (!canvas.isConnected || technicianMap !== map) return;
+    const grouped = new Map();
+    const unavailable = [];
+    points.forEach((result, index) => {
+      if (result.status === 'rejected') {
+        unavailable.push(activeTechs[index].name);
+        return;
+      }
+      const key = result.value.point.coordinates.join(',');
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(result.value);
+    });
+    const bounds = L.latLngBounds(newJersey.getSouthWest(), newJersey.getNorthEast());
+    for (const entries of grouped.values()) {
+      const [longitude, latitude] = entries[0].point.coordinates;
+      const coordinates = [latitude, longitude];
+      bounds.extend(coordinates);
+      const popup = el('div');
+      popup.className = 'map-details';
+      for (const { technician, location, point } of entries) {
+        const source = sourceLabels[location.source] || location.source;
+        popup.append(el('strong', technician.name), el('p', source +
+          (location.job_id ? ' · ' + location.job_id : '') +
+          (location.at ? ' · ' + new Date(location.at).toLocaleString('en-US', { timeZone: 'America/New_York' }) + ' ET' : '') +
+          ' · ' + point.address + (point.accuracy === 'EXACT' ? '' : ' · Approximate address')));
+      }
+      const label = el('span', entries.map(entry => entry.technician.name).join(', '));
+      L.circleMarker(coordinates, { radius: 8, color: '#fff', fillColor: '#135d4a', fillOpacity: 1 })
+        .addTo(map).bindTooltip(label, { permanent: true, direction: 'top' }).bindPopup(popup);
+    }
+    map.fitBounds(bounds, { padding: [20, 20] });
+    status.textContent = 'Last recorded locations · Not live GPS' +
+      (unavailable.length ? ' · Location unavailable: ' + unavailable.join(', ') : '');
+  } catch (error) {
+    if (canvas.isConnected) status.textContent = 'Map unavailable. Refresh to try again.';
+  }
+}
+
 function render() {
+  technicianMap?.remove();
+  technicianMap = null;
   const c = $('content');
 
   c.replaceChildren();
@@ -2723,6 +2798,9 @@ function render() {
 
   } else if (tab === 'roster') {
     renderRoster(c);
+
+  } else if (tab === 'map') {
+    renderTechnicianMap(c);
 
   } else if (tab === 'techs') {
     renderTechnicians(c);
@@ -2808,6 +2886,8 @@ $('logout').onclick = run(async () => {
 
   geocodeCache.clear();
 
+  technicianMap?.remove();
+  technicianMap = null;
   $('content').replaceChildren();
 
   await boot();
