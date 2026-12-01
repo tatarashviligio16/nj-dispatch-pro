@@ -2666,8 +2666,7 @@ async function renderTechnicianMap(container) {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
 
-    const activeTechs = techs.filter(technician => technician.active);
-    const points = await Promise.allSettled(activeTechs.map(async technician => {
+    const entriesToLocate = onlineTechnicians().flatMap(technician => {
       let location = getTechnicianLocation(technician);
       if (location.source === 'BASE_LOCATION') {
         const lastJob = jobs.filter(job => job.technician_id === technician.id &&
@@ -2676,15 +2675,27 @@ async function renderTechnicianMap(container) {
         if (lastJob) location = { address: lastJob.address, source: 'LAST_COMPLETED_JOB',
           at: lastJob.completed_at, job_id: lastJob.external_job_id };
       }
-      const point = await dispatchGeocode(location.address);
-      return { technician, location, point };
+      const stops = roster.find(row => row.technician_id === technician.id)?.handoff_stops || [];
+      return [
+        { label: technician.name, location },
+        ...stops.map((address, index) => ({
+          label: technician.name + ' #' + (index + 1),
+          location: { address, source: 'Current job stop' }
+        }))
+      ];
+    });
+    const pending = new Map();
+    const points = await Promise.allSettled(entriesToLocate.map(async entry => {
+      const address = entry.location.address;
+      if (!pending.has(address)) pending.set(address, dispatchGeocode(address));
+      return { ...entry, point: await pending.get(address) };
     }));
     if (!canvas.isConnected || technicianMap !== map) return;
     const grouped = new Map();
     const unavailable = [];
     points.forEach((result, index) => {
       if (result.status === 'rejected') {
-        unavailable.push(activeTechs[index].name);
+        unavailable.push(entriesToLocate[index].label);
         return;
       }
       const key = result.value.point.coordinates.join(',');
@@ -2698,19 +2709,19 @@ async function renderTechnicianMap(container) {
       bounds.extend(coordinates);
       const popup = el('div');
       popup.className = 'map-details';
-      for (const { technician, location, point } of entries) {
+      for (const { label, location, point } of entries) {
         const source = sourceLabels[location.source] || location.source;
-        popup.append(el('strong', technician.name), el('p', source +
+        popup.append(el('strong', label), el('p', source +
           (location.job_id ? ' · ' + location.job_id : '') +
           (location.at ? ' · ' + new Date(location.at).toLocaleString('en-US', { timeZone: 'America/New_York' }) + ' ET' : '') +
           ' · ' + point.address + (point.accuracy === 'EXACT' ? '' : ' · Approximate address')));
       }
-      const label = el('span', entries.map(entry => entry.technician.name).join(', '));
+      const label = el('span', entries.map(entry => entry.label).join(', '));
       L.circleMarker(coordinates, { radius: 8, color: '#fff', fillColor: '#135d4a', fillOpacity: 1 })
         .addTo(map).bindTooltip(label, { permanent: true, direction: 'top' }).bindPopup(popup);
     }
     map.fitBounds(bounds, { padding: [20, 20] });
-    status.textContent = 'Last recorded locations · Not live GPS' +
+    status.textContent = (entriesToLocate.length ? 'Last recorded locations and numbered Current jobs · Not live GPS' : 'No technicians on shift') +
       (unavailable.length ? ' · Location unavailable: ' + unavailable.join(', ') : '');
   } catch (error) {
     if (canvas.isConnected) status.textContent = 'Map unavailable. Refresh to try again.';
