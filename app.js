@@ -2677,7 +2677,7 @@ async function renderTechnicianMap(container) {
       }
       const stops = roster.find(row => row.technician_id === technician.id)?.handoff_stops || [];
       return [
-        { label: technician.name, location },
+        { label: technician.name, location, technicianId: technician.id },
         ...stops.map((address, index) => ({
           label: technician.name + ' #' + (index + 1),
           location: { address, source: 'Current job stop' }
@@ -2721,6 +2721,65 @@ async function renderTechnicianMap(container) {
         .addTo(map).bindTooltip(label, { permanent: true, direction: 'top' }).bindPopup(popup);
     }
     map.fitBounds(bounds, { padding: [20, 20] });
+    const origins = points.flatMap(result => result.status === 'fulfilled' && result.value.technicianId
+      ? [result.value] : []);
+    const form = el('form');
+    form.className = 'job-controls';
+    const address = field(form, 'Destination address');
+    address.required = true;
+    address.placeholder = 'Street, city, NJ ZIP';
+    const search = el('button', 'Check travel times');
+    const results = el('div');
+    results.setAttribute('aria-live', 'polite');
+    form.append(search);
+    canvas.before(form, results);
+    let destinationPin;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (search.disabled || !address.value.trim()) return;
+      search.disabled = true;
+      destinationPin?.remove();
+      results.replaceChildren(el('p', 'Calculating travel times…'));
+      try {
+        const destination = await dispatchGeocode(address.value);
+        if (!canvas.isConnected) return;
+        const technicians = origins.map(origin => ({
+          id: origin.technicianId, coordinates: origin.point.coordinates
+        }));
+        const routes = [];
+        for (let offset = 0; offset < technicians.length; offset += 30) {
+          const matrix = await dispatchApi('/api/matrix', {
+            method: 'POST',
+            body: JSON.stringify({ technicians: technicians.slice(offset, offset + 30),
+              destination: destination.coordinates })
+          });
+          if (!canvas.isConnected) return;
+          routes.push(...(matrix.results || []));
+        }
+        const coordinates = [...destination.coordinates].reverse();
+        destinationPin = L.circleMarker(coordinates, { radius: 10, color: '#fff', fillColor: '#315cf5', fillOpacity: 1 })
+          .addTo(map).bindTooltip(el('span', 'Destination'), { permanent: true, direction: 'bottom' });
+        map.fitBounds(L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast()).extend(coordinates),
+          { padding: [20, 20] });
+        results.replaceChildren(el('p', destination.address + (destination.accuracy === 'EXACT' ? '' : ' · Approximate address')));
+        const list = el('ol');
+        const estimates = new Map(routes.filter(r => Number.isFinite(r.eta_minutes) && r.eta_minutes >= 0)
+          .map(r => [r.id, r.eta_minutes]));
+        const ordered = entriesToLocate.filter(entry => entry.technicianId).sort((a, b) =>
+          (estimates.get(a.technicianId) ?? Infinity) - (estimates.get(b.technicianId) ?? Infinity) ||
+          a.label.localeCompare(b.label));
+        for (const entry of ordered) {
+          const minutes = estimates.get(entry.technicianId);
+          list.append(el('li', entry.label + ' · ' + (minutes === undefined ? 'Travel time unavailable' : '~' + minutes + ' min')));
+        }
+        if (ordered.length) results.append(el('p', 'Estimated driving time'), list);
+        else results.append(el('p', 'No technicians on shift'));
+      } catch (error) {
+        if (canvas.isConnected) results.replaceChildren(el('p', error.message || 'Travel times unavailable.'));
+      } finally {
+        search.disabled = false;
+      }
+    };
     status.textContent = (entriesToLocate.length ? 'Last recorded locations and numbered Current jobs · Not live GPS' : 'No technicians on shift') +
       (unavailable.length ? ' · Location unavailable: ' + unavailable.join(', ') : '');
   } catch (error) {
