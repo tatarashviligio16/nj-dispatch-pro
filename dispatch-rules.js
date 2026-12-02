@@ -7,7 +7,7 @@ export const terminalStatuses = ['COMPLETED', 'CANCELLED', 'DUPLICATE'];
 export const rekeyTechnicians = ['amir', 'ben', 'osher'];
 export const greenTechnicians = ['ben', 'osher', 'liron', 'ofek', 'israel'];
 
-export const yellowTechnicians = ['antony', 'amir', 'yuval', 'benson', 'efi', 'john', 'aviv'];
+export const yellowTechnicians = ['antony', 'amir', 'yuval', 'benson', 'efi', 'john', 'aviv', 'ahmed'];
 
 export function jobKind(service = '') {
   const value = service.toLowerCase().replace(/[^a-z0-9]+/g, ' ');

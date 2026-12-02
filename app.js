@@ -44,7 +44,7 @@ const groups = [
     description: 'Lockout Specialists',
     names: [
       'Antony', 'Amir', 'Yuval', 'Benson',
-      'Efi', 'John', 'Aviv'
+      'Efi', 'John', 'Aviv', 'Ahmed'
     ]
   }
 ];
