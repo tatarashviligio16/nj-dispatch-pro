@@ -2741,7 +2741,15 @@ async function renderTechnicianMap(container) {
       destinationPin?.remove();
       results.replaceChildren(el('p', 'Calculating travel times…'));
       try {
-        const destination = await dispatchGeocode(address.value);
+        const stateCodes = {
+          'new jersey': 'NJ', 'new york': 'NY', pennsylvania: 'PA',
+          connecticut: 'CT', delaware: 'DE'
+        };
+        const normalizedAddress = address.value.trim().replace(
+          /\b(New Jersey|New York|Pennsylvania|Connecticut|Delaware)(?=\s*,?\s*\d{5}(?:-\d{4})?(?:\s*,?\s*(?:USA|United States))?$)/i,
+          state => stateCodes[state.toLowerCase()]
+        ).replace(/\s*,?\s+\b(USA|United States)$/i, '').replace(/,\s*$/, '');
+        const destination = await dispatchGeocode(normalizedAddress);
         if (!canvas.isConnected) return;
         const technicians = origins.map(origin => ({
           id: origin.technicianId, coordinates: origin.point.coordinates
